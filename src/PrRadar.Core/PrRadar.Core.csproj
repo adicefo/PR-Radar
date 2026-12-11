@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Must stay dependency-free: no PackageReference or ProjectReference here. -->
+
+</Project>

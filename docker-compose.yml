@@ -1,0 +1,21 @@
+# Local development database only. Credentials here are for dev use, never production.
+services:
+  postgres:
+    image: postgres:17
+    container_name: prradar-postgres
+    environment:
+      POSTGRES_DB: prradar
+      POSTGRES_USER: prradar
+      POSTGRES_PASSWORD: prradar_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - prradar-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prradar -d prradar"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  prradar-pgdata:
