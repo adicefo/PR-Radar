@@ -108,7 +108,8 @@ pr-radar/
 ### Prerequisites
 
 - [.NET 9 SDK](https://dotnet.microsoft.com/download)
-- [Node.js 20+](https://nodejs.org/)
+- [Node.js 22.12+](https://nodejs.org/)
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
 - A GitHub account
 
 ### 1. Create a GitHub OAuth App
@@ -132,7 +133,19 @@ dotnet user-secrets set "GitHub:ClientId" "<your-client-id>"
 dotnet user-secrets set "GitHub:ClientSecret" "<your-client-secret>"
 ```
 
-### 3. Run the API
+### 3. Set up the database
+
+Copy the two templates, then replace `change_me` with the same password in both copies. The copies are ignored by Git.
+
+```bash
+cp .env.example .env
+cp src/PrRadar.Api/appsettings.Development.example.json src/PrRadar.Api/appsettings.Development.json
+docker compose up -d
+```
+
+The container listens on host port `5433`.
+
+### 4. Run the API
 
 ```bash
 cd src/PrRadar.Api
@@ -142,7 +155,7 @@ dotnet run
 
 The API starts on `http://localhost:5000`.
 
-### 4. Run the frontend
+### 5. Run the frontend
 
 ```bash
 cd web
@@ -152,7 +165,7 @@ npm run dev
 
 Open **http://localhost:5173** and sign in with GitHub.
 
-### 5. Run the tests
+### 6. Run the tests
 
 ```bash
 dotnet test
@@ -166,7 +179,7 @@ dotnet test
 | `GitHub:ClientSecret` | OAuth App client secret | none |
 | `Sync:IntervalMinutes` | How often PRs are refreshed | `15` |
 | `Scoring:StaleAfterDays` | Days before a PR counts as stale | `7` |
-| `ConnectionStrings:Default` | Database connection string | `Data Source=prradar.db` |
+| `ConnectionStrings:PrRadar` | PostgreSQL connection string | none |
 
 Risky-file patterns and signal weights are editable in the UI and stored in the database.
 

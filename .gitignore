@@ -5,6 +5,11 @@
 
 # dotenv files
 .env
+.env.*
+!.env.example
+
+# Local settings with connection strings (copy from appsettings.Development.example.json)
+appsettings.Development.json
 
 # User-specific files
 *.rsuser

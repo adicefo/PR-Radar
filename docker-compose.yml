@@ -1,4 +1,4 @@
-# Local development database only. Credentials here are for dev use, never production.
+# Local development database only. The password comes from .env (not committed).
 services:
   postgres:
     image: postgres:17
@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: prradar
       POSTGRES_USER: prradar
-      POSTGRES_PASSWORD: prradar_dev
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
     ports:
       # Host port 5433 avoids clashing with a locally installed PostgreSQL on 5432.
       - "5433:5432"
