@@ -1,59 +1,212 @@
-# PR Radar
+<div align="center">
 
-Track your GitHub PRs simply and easily. PR Radar scores every open pull request for risk and staleness and ranks them, so you can see which PR needs attention first.
+# 📡 PR Radar
 
-## Stack
+**Know which pull requests need attention first.**
 
-- **Backend:** ASP.NET Core minimal API (.NET 9), EF Core + PostgreSQL, Octokit.NET
-- **Frontend:** React 19 + TypeScript (Vite), TanStack Query, Tailwind CSS + shadcn/ui, Recharts
-- **Tests:** xUnit
+PR Radar scores every open pull request for risk and staleness, then ranks them in a clean dashboard, so reviewers spend their time where it matters most.
 
-## Project layout
+![.NET](https://img.shields.io/badge/.NET-9-512BD4?logo=dotnet&logoColor=white)
+![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-EF%20Core-003B57?logo=sqlite&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+[Features](#-features) · [How scoring works](#-how-scoring-works) · [Tech stack](#-tech-stack) · [Getting started](#-getting-started) · [API](#-api-overview) · [Roadmap](#-roadmap)
+
+</div>
+
+---
+
+## 🤔 Why PR Radar?
+
+Every team has the same problem: a list of open pull requests with no clear order. Small, safe changes sit next to a 2,000-line migration with no reviewer, and the dangerous one is easy to miss.
+
+PR Radar answers one question: **"Which PR should I look at first, and why?"**
+
+It reads your repository through the GitHub API, evaluates each open PR against a set of transparent signals, and shows a ranked list with a plain-language explanation for every score.
+
+## ✨ Features
+
+- **Ranked PR dashboard**: open PRs sorted by risk, with colour-coded badges (🔴 high · 🟠 medium · 🟢 low).
+- **Explainable scores**: every score comes with reasons such as *"touches migrations"* or *"no reviewer assigned"*, not a black box.
+- **Risky file detection**: configurable glob patterns flag changes to migrations, auth, CI config, lockfiles and project files.
+- **Staleness tracking**: highlights PRs waiting on review or inactive for too long.
+- **Review and CI status**: see review state and check results at a glance.
+- **PR detail drawer**: score breakdown, flagged files and a review timeline in one place.
+- **Insights page**: merge throughput, PR age distribution, largest PRs and reviewer load.
+- **Tunable weights**: adjust how much each signal matters from the settings page.
+- **GitHub sign-in**: works with your own repositories, including private ones you grant access to.
+- **Background sync**: PR data is cached locally and refreshed on a schedule, so the UI is fast and API limits stay low.
+
+## 🧮 How scoring works
+
+Each PR receives a score from **0 to 100**. Every signal contributes points and a human-readable reason.
+
+| Signal | What it looks at | Example reason |
+|---|---|---|
+| **Size** | Lines changed and files touched | `+1,240 / -310 across 38 files` |
+| **Staleness** | Days since last activity and time waiting for review | `No activity for 9 days` |
+| **Risky files** | Matches against configurable glob patterns | `Touches Migrations/` |
+| **Review state** | Missing reviewers, requested changes | `No reviewer assigned` |
+| **CI status** | Failing or missing checks | `2 checks failing` |
+| **Test coverage hint** | Source changed without any test files changed | `No test files modified` |
+
+Scoring lives in a dedicated, dependency-free library (`PrRadar.Core`) as pure functions, so it is easy to unit test and tweak.
+
+## 🖥️ What you'll see
+
+| Screen | Description |
+|---|---|
+| **Sign in** | One-click "Sign in with GitHub". |
+| **Repo picker** | Searchable list of your repositories. Pin the ones you care about. |
+| **Dashboard** | Summary cards (open, high-risk, stale, average time to first review) above a ranked PR table with filters for author, label, risk level and "needs reviewer". |
+| **PR drawer** | Score breakdown, flagged files, review and commit timeline, and a link to GitHub. |
+| **Insights** | Charts for merged PRs per week, age distribution, largest PRs and reviewer load. |
+| **Settings** | Signal weights and risky-file patterns. |
+
+> 📸 Add screenshots here once the UI is running:
+> `docs/screenshots/dashboard.png`, `docs/screenshots/pr-drawer.png`
+
+## 🧰 Tech stack
+
+**Backend**
+- ASP.NET Core minimal API (.NET 9)
+- Entity Framework Core with SQLite
+- Octokit.NET for the GitHub API
+- `BackgroundService` for scheduled sync
+- xUnit for tests
+
+**Frontend**
+- React 18 with TypeScript, built with Vite
+- TanStack Query for data fetching and caching
+- Tailwind CSS and shadcn/ui
+- Recharts for charts
+
+## 🗂️ Project structure
 
 ```text
-src/PrRadar.Api/      Minimal API, GitHub OAuth, endpoints, background sync
-src/PrRadar.Core/     Scoring engine and domain models (no dependencies)
-src/PrRadar.Data/     EF Core DbContext, entities, migrations
-tests/PrRadar.Tests/  xUnit tests
-web/                  React + Vite frontend
+pr-radar/
+├── src/
+│   ├── PrRadar.Api/        # Minimal API, auth, endpoints, background sync
+│   ├── PrRadar.Core/       # Scoring engine and domain models (no dependencies)
+│   └── PrRadar.Data/       # EF Core DbContext, entities, migrations
+├── tests/
+│   └── PrRadar.Tests/      # xUnit tests for scoring and services
+├── web/                    # React + Vite frontend
+│   └── src/
+│       ├── components/
+│       ├── pages/
+│       └── lib/
+├── docs/
+├── PrRadar.sln
+└── README.md
 ```
 
-## Prerequisites
+## 🚀 Getting started
 
-- .NET SDK 9.0
-- Node.js 22.12 or later
-- Docker Desktop (for the local PostgreSQL database)
+### Prerequisites
 
-## Getting started
+- [.NET 9 SDK](https://dotnet.microsoft.com/download)
+- [Node.js 20+](https://nodejs.org/)
+- A GitHub account
+
+### 1. Create a GitHub OAuth App
+
+1. Go to **GitHub → Settings → Developer settings → OAuth Apps → New OAuth App**.
+2. Use these values for local development:
+   - **Homepage URL:** `http://localhost:5173`
+   - **Authorization callback URL:** `http://localhost:5000/signin-github`
+3. Copy the **Client ID** and generate a **Client Secret**.
+
+> Creating an OAuth App is free. No paid API key is required.
+
+### 2. Configure secrets
+
+From the repository root:
 
 ```bash
-# 1. Start PostgreSQL (dev credentials live in docker-compose.yml)
-docker compose up -d
+cd src/PrRadar.Api
+dotnet user-secrets init
+dotnet user-secrets set "GitHub:ClientId" "<your-client-id>"
+dotnet user-secrets set "GitHub:ClientSecret" "<your-client-secret>"
+```
 
-# 2. Restore local tools (dotnet-ef) and run the API on http://localhost:5164
-dotnet tool restore
-dotnet run --project src/PrRadar.Api
+### 3. Run the API
 
-# 3. In a second terminal, run the web app on http://localhost:5173
+```bash
+cd src/PrRadar.Api
+dotnet ef database update --project ../PrRadar.Data
+dotnet run
+```
+
+The API starts on `http://localhost:5000`.
+
+### 4. Run the frontend
+
+```bash
 cd web
 npm install
 npm run dev
 ```
 
-The Vite dev server proxies `/api` to the API, so the browser never needs CORS in development. Open http://localhost:5173: the page shows the API and database health.
+Open **http://localhost:5173** and sign in with GitHub.
 
-### Secrets
-
-GitHub OAuth credentials are never committed. Store them with user secrets:
+### 5. Run the tests
 
 ```bash
-dotnet user-secrets set "GitHub:ClientId" "<id>" --project src/PrRadar.Api
-dotnet user-secrets set "GitHub:ClientSecret" "<secret>" --project src/PrRadar.Api
+dotnet test
 ```
 
-## Checks
+## ⚙️ Configuration
 
-```bash
-dotnet build && dotnet test
-cd web && npm run lint && npm run typecheck && npm run build
-```
+| Key | Description | Default |
+|---|---|---|
+| `GitHub:ClientId` | OAuth App client ID | none |
+| `GitHub:ClientSecret` | OAuth App client secret | none |
+| `Sync:IntervalMinutes` | How often PRs are refreshed | `15` |
+| `Scoring:StaleAfterDays` | Days before a PR counts as stale | `7` |
+| `ConnectionStrings:Default` | Database connection string | `Data Source=prradar.db` |
+
+Risky-file patterns and signal weights are editable in the UI and stored in the database.
+
+## 🔌 API overview
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/repos` | Repositories available to the signed-in user |
+| `GET` | `/api/repos/{owner}/{name}/pulls` | Ranked open PRs with scores |
+| `GET` | `/api/pulls/{id}` | PR detail with score breakdown |
+| `POST` | `/api/repos/{owner}/{name}/sync` | Trigger a manual refresh |
+| `GET` | `/api/insights/{owner}/{name}` | Aggregated metrics for charts |
+| `GET` / `PUT` | `/api/settings` | Read or update weights and patterns |
+
+## 🔒 Privacy and rate limits
+
+- PR Radar only reads metadata it needs (titles, authors, changed file paths, review and check status). It does not store source code.
+- Authenticated requests get roughly 5,000 GitHub API calls per hour. Local caching and scheduled sync keep usage far below that.
+- Tokens are stored server-side and never exposed to the browser.
+
+## 🗺️ Roadmap
+
+- [ ] GitHub webhooks for instant updates
+- [ ] Slack and email digest of high-risk PRs
+- [ ] Multi-repo and organisation-wide view
+- [ ] Flaky-test detection from CI history
+- [ ] AI-generated PR summaries
+- [ ] Docker Compose setup and one-click deploy
+
+## 🤝 Contributing
+
+Contributions are welcome.
+
+1. Fork the repo and create a branch: `git checkout -b feature/my-change`
+2. Make your changes and add tests where it makes sense
+3. Run `dotnet test` and `npm run lint`
+4. Open a pull request describing what and why
+
+## 📄 License
+
+Released under the [MIT License](LICENSE).
+
+---
