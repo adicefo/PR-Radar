@@ -18,6 +18,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\PrRadar.Core\PrRadar.Core.csproj" />
     <ProjectReference Include="..\..\src\PrRadar.Data\PrRadar.Data.csproj" />
+    <ProjectReference Include="..\..\src\PrRadar.Api\PrRadar.Api.csproj" />
   </ItemGroup>
 
 </Project>
