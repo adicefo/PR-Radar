@@ -7,9 +7,9 @@
 PR Radar scores every open pull request for risk and staleness, then ranks them in a clean dashboard, so reviewers spend their time where it matters most.
 
 ![.NET](https://img.shields.io/badge/.NET-9-512BD4?logo=dotnet&logoColor=white)
-![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
-![SQLite](https://img.shields.io/badge/SQLite-EF%20Core-003B57?logo=sqlite&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-EF%20Core-003B57?logo=postgresql&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 [Features](#-features) · [How scoring works](#-how-scoring-works) · [Tech stack](#-tech-stack) · [Getting started](#-getting-started) · [API](#-api-overview) · [Roadmap](#-roadmap)
@@ -72,13 +72,13 @@ Scoring lives in a dedicated, dependency-free library (`PrRadar.Core`) as pure f
 
 **Backend**
 - ASP.NET Core minimal API (.NET 9)
-- Entity Framework Core with SQLite
+- Entity Framework Core with PostgreSQL
 - Octokit.NET for the GitHub API
 - `BackgroundService` for scheduled sync
 - xUnit for tests
 
 **Frontend**
-- React 18 with TypeScript, built with Vite
+- React 19 with TypeScript, built with Vite
 - TanStack Query for data fetching and caching
 - Tailwind CSS and shadcn/ui
 - Recharts for charts
@@ -117,8 +117,12 @@ pr-radar/
 1. Go to **GitHub → Settings → Developer settings → OAuth Apps → New OAuth App**.
 2. Use these values for local development:
    - **Homepage URL:** `http://localhost:5173`
-   - **Authorization callback URL:** `http://localhost:5000/signin-github`
+   - **Authorization callback URL:** `http://localhost:5173/api/auth/callback/github`
 3. Copy the **Client ID** and generate a **Client Secret**.
+
+The callback goes through the Vite dev server, which forwards `/api` to the API. That keeps the sign-in cookie on the same address as the web app. Always start sign-in from `http://localhost:5173`: GitHub rejects a login started from the API's own port, because the callback port would not match.
+
+PR Radar asks for the `read:user` and `repo` scopes. `repo` is needed to see private repositories and their pull requests; GitHub OAuth Apps have no read-only version of it.
 
 > Creating an OAuth App is free. No paid API key is required.
 
@@ -153,7 +157,7 @@ dotnet ef database update --project ../PrRadar.Data
 dotnet run
 ```
 
-The API starts on `http://localhost:5000`.
+The API starts on `http://localhost:5164`.
 
 ### 5. Run the frontend
 
@@ -164,6 +168,8 @@ npm run dev
 ```
 
 Open **http://localhost:5173** and sign in with GitHub.
+
+The API refuses to start until `GitHub:ClientId` and `GitHub:ClientSecret` are set, and its error message says which one is missing.
 
 ### 6. Run the tests
 
@@ -177,6 +183,7 @@ dotnet test
 |---|---|---|
 | `GitHub:ClientId` | OAuth App client ID | none |
 | `GitHub:ClientSecret` | OAuth App client secret | none |
+| `GitHub:Scopes` | OAuth scopes requested at sign-in | `read:user`, `repo` |
 | `Sync:IntervalMinutes` | How often PRs are refreshed | `15` |
 | `Scoring:StaleAfterDays` | Days before a PR counts as stale | `7` |
 | `ConnectionStrings:PrRadar` | PostgreSQL connection string | none |
@@ -187,6 +194,9 @@ Risky-file patterns and signal weights are editable in the UI and stored in the 
 
 | Method | Endpoint | Description |
 |---|---|---|
+| `GET` | `/api/auth/login?returnUrl=/` | Starts GitHub sign-in (open it in the browser, not with fetch) |
+| `GET` | `/api/auth/me` | The signed-in user, or `401` |
+| `POST` | `/api/auth/logout` | Signs out |
 | `GET` | `/api/repos` | Repositories available to the signed-in user |
 | `GET` | `/api/repos/{owner}/{name}/pulls` | Ranked open PRs with scores |
 | `GET` | `/api/pulls/{id}` | PR detail with score breakdown |

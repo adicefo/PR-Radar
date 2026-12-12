@@ -13,8 +13,13 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      // PrRadar.Api "http" launch profile
-      '/api': 'http://localhost:5164',
+      '/api': {
+        // PrRadar.Api "http" launch profile
+        target: 'http://localhost:5164',
+        // Keep Host as localhost:5173 so the API builds the GitHub callback URL and post-login redirect
+        // on the web app's address. The string shorthand sets changeOrigin: true, which sends users to 5164.
+        changeOrigin: false,
+      },
     },
   },
 })
