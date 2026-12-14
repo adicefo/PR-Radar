@@ -177,6 +177,8 @@ The API refuses to start until `GitHub:ClientId` and `GitHub:ClientSecret` are s
 dotnet test
 ```
 
+Docker must be running: data and sync tests start a throwaway PostgreSQL 17 container with [Testcontainers](https://dotnet.testcontainers.org/). Scoring tests need nothing but .NET.
+
 ## ⚙️ Configuration
 
 | Key | Description | Default |
@@ -184,7 +186,8 @@ dotnet test
 | `GitHub:ClientId` | OAuth App client ID | none |
 | `GitHub:ClientSecret` | OAuth App client secret | none |
 | `GitHub:Scopes` | OAuth scopes requested at sign-in | `read:user`, `repo` |
-| `Sync:IntervalMinutes` | How often PRs are refreshed | `15` |
+| `Sync:Enabled` | Turns the background sync on or off (manual sync always works) | `true` |
+| `Sync:IntervalMinutes` | How often PRs are refreshed (1 to 1440) | `15` |
 | `Scoring:StaleAfterDays` | Days before a PR counts as stale | `7` |
 | `ConnectionStrings:PrRadar` | PostgreSQL connection string | none |
 
@@ -200,7 +203,7 @@ Risky-file patterns and signal weights are editable in the UI and stored in the 
 | `GET` | `/api/repos` | Repositories available to the signed-in user |
 | `GET` | `/api/repos/{owner}/{name}/pulls` | Ranked open PRs with scores |
 | `GET` | `/api/pulls/{id}` | PR detail with score breakdown |
-| `POST` | `/api/repos/{owner}/{name}/sync` | Trigger a manual refresh |
+| `POST` | `/api/repos/{owner}/{name}/sync` | Track the repository and refresh its PRs now (`404` if you can't see it, `429` while rate limited) |
 | `GET` | `/api/insights/{owner}/{name}` | Aggregated metrics for charts |
 | `GET` / `PUT` | `/api/settings` | Read or update weights and patterns |
 

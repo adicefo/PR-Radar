@@ -99,5 +99,21 @@ public sealed class RepoServiceTests
             TokensUsed.Add(accessToken);
             return Task.FromResult(repos);
         }
+
+        public Task<IReadOnlyList<GitHubPullRequest>> GetOpenPullRequestsAsync(
+            string accessToken, long repositoryId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<GitHubPullRequestFile>> GetPullRequestFilesAsync(
+            string accessToken, long repositoryId, int number, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<GitHubReview>> GetPullRequestReviewsAsync(
+            string accessToken, long repositoryId, int number, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<GitHubCheck>> GetChecksAsync(
+            string accessToken, long repositoryId, string commitSha, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }

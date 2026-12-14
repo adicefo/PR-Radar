@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
-import { getCurrentUser, getRepos, logout } from '@/lib/api'
+import { getCurrentUser, getRepos, logout, syncRepo } from '@/lib/api'
 
 export const queryKeys = {
   currentUser: ['auth', 'me'] as const,
@@ -20,6 +20,13 @@ export function useRepos() {
   return useQuery({
     queryKey: queryKeys.repos,
     queryFn: getRepos,
+  })
+}
+
+/** Tracks a repository and syncs its open pull requests. One mutation per repo card. */
+export function useSyncRepo() {
+  return useMutation({
+    mutationFn: ({ owner, name }: { owner: string; name: string }) => syncRepo(owner, name),
   })
 }
 
