@@ -113,32 +113,50 @@ public sealed class PullRequestSyncServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Replaces_files_and_reviews_when_the_pull_request_was_updated()
+    public async Task Refetches_only_reviews_when_the_pull_request_was_updated_without_new_code()
     {
         var alice = await AddUserAsync("alice", token: "token-alice");
         gitHub.OpenPullRequests = [PullRequest(1, sha: "sha1")];
-        gitHub.Files[1] = [File("a.cs", 1, 0), File("b.cs", 1, 0)];
+        gitHub.Files[1] = [File("a.cs", 1, 0)];
         gitHub.Reviews[1] = [new GitHubReview(1, "bob", ReviewState.Commented, Now.AddHours(-3))];
         gitHub.Checks["sha1"] = [new GitHubCheck("build", CheckOutcome.Passed, null, Now)];
         await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
 
+        // A review bumps updated_at; the code is the same.
         gitHub.OpenPullRequests = [PullRequest(1, sha: "sha1", updatedAt: Now.AddMinutes(5), title: "Renamed")];
-        gitHub.Files[1] = [File("c.cs", 7, 3)];
         gitHub.Reviews[1] = [new GitHubReview(1, "bob", ReviewState.Commented, Now.AddHours(-3)), new GitHubReview(2, "bob", ReviewState.Approved, Now)];
         gitHub.Calls.Clear();
 
         await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
 
-        // Same head commit with passing checks: only files and reviews are fetched.
-        Assert.Equal(["pulls", "files:1", "reviews:1"], gitHub.Calls);
+        Assert.Equal(["pulls", "reviews:1"], gitHub.Calls);
         await using var db = Db();
         var pr = await PullRequestsWithDetails(db).SingleAsync();
         Assert.Equal("Renamed", pr.Title);
+        Assert.Equal(["a.cs"], pr.Files.Select(f => f.Path));
+        Assert.Equal([ReviewState.Commented, ReviewState.Approved], pr.Reviews.OrderBy(r => r.GitHubId).Select(r => r.State));
+    }
+
+    [Fact]
+    public async Task Replaces_files_when_new_code_is_pushed()
+    {
+        var alice = await AddUserAsync("alice", token: "token-alice");
+        gitHub.OpenPullRequests = [PullRequest(1, sha: "sha1")];
+        gitHub.Files[1] = [File("a.cs", 1, 0), File("b.cs", 1, 0)];
+        await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+
+        gitHub.OpenPullRequests = [PullRequest(1, sha: "sha2", updatedAt: Now.AddMinutes(5))];
+        gitHub.Files[1] = [File("c.cs", 7, 3)];
+        gitHub.Calls.Clear();
+
+        await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+
+        Assert.Equal(["pulls", "files:1", "reviews:1", "checks:sha2"], gitHub.Calls);
+        await using var db = Db();
+        var pr = await PullRequestsWithDetails(db).SingleAsync();
         Assert.Equal(["c.cs"], pr.Files.Select(f => f.Path));
         Assert.Equal((7, 3, 1), (pr.Additions, pr.Deletions, pr.ChangedFiles));
-        Assert.Equal([ReviewState.Commented, ReviewState.Approved], pr.Reviews.OrderBy(r => r.GitHubId).Select(r => r.State));
-        Assert.Equal(1, await db.Set<PullRequestFile>().CountAsync());
-        Assert.Single(pr.Checks);
+        Assert.Equal(1, await db.Set<PullRequestFile>().CountAsync()); // old rows deleted, not duplicated
     }
 
     [Fact]
@@ -176,6 +194,29 @@ public sealed class PullRequestSyncServiceTests : IAsyncLifetime
         Assert.Equal(["pulls", "checks:sha1"], gitHub.Calls);
         await using var db = Db();
         Assert.Equal(CheckOutcome.Passed, (await PullRequestsWithDetails(db).SingleAsync()).Checks.Single().Outcome);
+    }
+
+    [Theory]
+    [InlineData(CheckOutcome.Pending)]
+    [InlineData(CheckOutcome.Failed)]
+    public async Task Backs_off_on_unsettled_checks_of_an_idle_pull_request(CheckOutcome outcome)
+    {
+        var alice = await AddUserAsync("alice", token: "token-alice");
+        gitHub.OpenPullRequests = [PullRequest(1, sha: "sha1", updatedAt: Now.AddDays(-3))];
+        gitHub.Checks["sha1"] = [new GitHubCheck("deploy", outcome, null, null)];
+        await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+
+        // Idle for days: the next syncs within the back-off interval leave the checks alone...
+        time.Now = Now + PullRequestSyncService.IdleChecksRecheckInterval - TimeSpan.FromMinutes(1);
+        gitHub.Calls.Clear();
+        await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+        Assert.Equal(["pulls"], gitHub.Calls);
+
+        // ...and look again once it has passed, in case they were re-run.
+        time.Now = Now + PullRequestSyncService.IdleChecksRecheckInterval;
+        gitHub.Calls.Clear();
+        await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+        Assert.Equal(["pulls", "checks:sha1"], gitHub.Calls);
     }
 
     [Fact]
@@ -363,6 +404,54 @@ public sealed class PullRequestSyncServiceTests : IAsyncLifetime
         Assert.Null(result);
         await using var db = Db();
         Assert.StartsWith("No user tracking this repository", (await db.TrackedRepositories.SingleAsync()).LastSyncError);
+    }
+
+    [Fact]
+    public async Task Background_sync_removes_a_user_who_lost_access_and_uses_the_next_one()
+    {
+        var alice = await AddUserAsync("alice", token: "token-alice", lastLoginAt: Now.AddDays(-2));
+        var bob = await AddUserAsync("bob", token: "token-bob", lastLoginAt: Now.AddDays(-1));
+        var trackedId = await TrackAsync(alice, bob);
+        gitHub.HiddenFromTokens.Add("token-bob");
+        gitHub.OpenPullRequests = [PullRequest(1, sha: "sha1")];
+
+        var result = await CreateService().SyncTrackedRepositoryAsync(trackedId, CancellationToken.None);
+
+        Assert.Equal(1, result!.OpenPullRequests);
+        await using var db = Db();
+        var tracked = await db.TrackedRepositories.Include(r => r.Users).SingleAsync();
+        Assert.Equal([alice], tracked.Users.Select(u => u.UserId));
+        Assert.Null(tracked.LastSyncError);
+    }
+
+    [Fact]
+    public async Task A_manual_sync_by_a_user_who_lost_access_removes_their_link_and_reports_not_found()
+    {
+        var alice = await AddUserAsync("alice", token: "token-alice");
+        await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+        gitHub.HiddenFromTokens.Add("token-alice"); // the repository list is still cached for two minutes
+
+        await Assert.ThrowsAsync<GitHubNotFoundException>(
+            () => CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None));
+
+        await using var db = Db();
+        Assert.False(await db.TrackedRepositoryUsers.AnyAsync());
+    }
+
+    [Fact]
+    public async Task Skips_a_single_pull_request_that_returns_not_found()
+    {
+        var alice = await AddUserAsync("alice", token: "token-alice");
+        gitHub.OpenPullRequests = [PullRequest(1, sha: "sha1"), PullRequest(2, sha: "sha2")];
+        gitHub.FailWith["files:1"] = new GitHubNotFoundException();
+
+        var outcome = await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+
+        Assert.NotNull(outcome);
+        await using var db = Db();
+        Assert.Equal([2], await db.PullRequests.Select(p => p.Number).ToListAsync());
+        Assert.True(await db.TrackedRepositoryUsers.AnyAsync(t => t.UserId == alice));
+        Assert.Null((await db.TrackedRepositories.SingleAsync()).LastSyncError);
     }
 
     [Fact]

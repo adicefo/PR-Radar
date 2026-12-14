@@ -2,8 +2,8 @@ namespace PrRadar.Api.GitHub;
 
 /// <summary>
 /// The GitHub calls PR Radar makes. The rest of the app depends on this, not on Octokit, so tests can fake it.
-/// Implementations throw <see cref="GitHubUnauthorizedException"/>, <see cref="GitHubRateLimitException"/>
-/// or <see cref="GitHubUnavailableException"/> instead of Octokit exceptions.
+/// Implementations throw <see cref="GitHubUnauthorizedException"/>, <see cref="GitHubRateLimitException"/>,
+/// <see cref="GitHubNotFoundException"/> or <see cref="GitHubUnavailableException"/> instead of Octokit exceptions.
 /// </summary>
 public interface IGitHubApi
 {

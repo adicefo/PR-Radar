@@ -193,6 +193,10 @@ public sealed class OctokitGitHubApi : IGitHubApi, IDisposable
         {
             throw new GitHubUnauthorizedException(ex);
         }
+        catch (NotFoundException ex)
+        {
+            throw new GitHubNotFoundException(ex);
+        }
         catch (ApiException ex)
         {
             throw new GitHubUnavailableException(ex);

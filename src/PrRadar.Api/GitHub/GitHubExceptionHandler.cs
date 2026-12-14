@@ -39,6 +39,11 @@ public sealed class GitHubExceptionHandler(
                 title = "GitHub rate limit reached. Try again later.";
                 break;
 
+            case GitHubNotFoundException:
+                status = StatusCodes.Status404NotFound;
+                title = "GitHub could not find that repository, or you no longer have access to it.";
+                break;
+
             case GitHubUnavailableException:
                 logger.LogWarning(exception, "GitHub request failed");
                 status = StatusCodes.Status502BadGateway;

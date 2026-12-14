@@ -11,10 +11,18 @@ namespace PrRadar.Api.Sync;
 /// <summary>
 /// Copies a repository's open pull requests, with their files, reviews and checks, from GitHub into the database.
 /// <para>
-/// To stay well inside GitHub's rate limit, files and reviews are only fetched again when a pull request's
-/// updated_at or head commit changed, and checks only when the head commit changed or the last fetch found checks
-/// that were running, failing, or missing on a recently active pull request. (Octokit cannot send ETags, so this
-/// does the same job.)
+/// To stay well inside GitHub's rate limit (Octokit cannot send ETags, so this does the same job):
+/// <list type="bullet">
+/// <item>Files are fetched again only when the head commit or base branch changed.</item>
+/// <item>Reviews are fetched again only when updated_at changed.</item>
+/// <item>Checks are fetched again when the head commit changed; while they are missing, running or failing, every
+/// sync for a pull request active in the last day, and then at most every
+/// <see cref="IdleChecksRecheckInterval"/> (missing checks: never, the repository probably has no CI).</item>
+/// </list>
+/// </para>
+/// <para>
+/// A 404 on the repository means the token's user can no longer see it, so their tracking link is removed: they
+/// stop being used for sync and lose access to its pull requests here too.
 /// </para>
 /// </summary>
 public sealed class PullRequestSyncService(
@@ -27,8 +35,11 @@ public sealed class PullRequestSyncService(
     TimeProvider timeProvider,
     ILogger<PullRequestSyncService> logger)
 {
-    /// <summary>How long after its last update a pull request with no checks is still asked for them.</summary>
-    public static readonly TimeSpan MissingChecksRecheckWindow = TimeSpan.FromDays(1);
+    /// <summary>A pull request updated more recently than this is "active": unsettled checks are fetched every sync.</summary>
+    public static readonly TimeSpan ActiveWindow = TimeSpan.FromDays(1);
+
+    /// <summary>How often running or failing checks on an idle pull request are fetched again (re-runs, stuck checks).</summary>
+    public static readonly TimeSpan IdleChecksRecheckInterval = TimeSpan.FromHours(6);
 
     /// <summary>
     /// Starts tracking the repository for the user and syncs it now. Returns null when the user cannot see a
@@ -119,6 +130,10 @@ public sealed class PullRequestSyncService(
                     userId,
                     trackedRepositoryId);
             }
+            catch (GitHubNotFoundException)
+            {
+                // SyncAsync already removed this user's link; someone else may still have access.
+            }
         }
 
         if (anyRateLimited)
@@ -201,6 +216,21 @@ public sealed class PullRequestSyncService(
             await RecordFailureAsync(tracked.Id, "GitHub rejected the access token.", cancellationToken);
             throw;
         }
+        catch (GitHubNotFoundException)
+        {
+            logger.LogInformation(
+                "Repository {RepositoryId} is not visible to user {UserId} any more; removing their tracking link",
+                tracked.Id,
+                userId);
+            await db.TrackedRepositoryUsers
+                .Where(t => t.TrackedRepositoryId == tracked.Id && t.UserId == userId)
+                .ExecuteDeleteAsync(cancellationToken);
+            await RecordFailureAsync(
+                tracked.Id,
+                "GitHub could not find the repository with one user's sign-in; that user was removed from it.",
+                cancellationToken);
+            throw;
+        }
         catch (GitHubUnavailableException)
         {
             await RecordFailureAsync(tracked.Id, "GitHub could not complete the request.", cancellationToken);
@@ -231,19 +261,38 @@ public sealed class PullRequestSyncService(
         {
             stored.Remove(pr.Number, out var entity);
 
-            var needsDetails = entity is null || entity.UpdatedAt != pr.UpdatedAt || entity.HeadSha != pr.HeadSha;
+            // Comments and labels bump updated_at but cannot change the files, so files wait for new code.
+            var needsFiles = entity is null || entity.HeadSha != pr.HeadSha || entity.BaseBranch != pr.BaseBranch;
+            var needsReviews = entity is null || entity.UpdatedAt != pr.UpdatedAt;
             var needsChecks = entity is null || NeedsChecks(entity, pr, now);
 
             // Fetch everything before changing anything, so a GitHub failure never leaves a half-updated row.
-            var files = needsDetails
-                ? await gitHub.GetPullRequestFilesAsync(accessToken, tracked.GitHubId, pr.Number, cancellationToken)
-                : null;
-            var reviews = needsDetails
-                ? await gitHub.GetPullRequestReviewsAsync(accessToken, tracked.GitHubId, pr.Number, cancellationToken)
-                : null;
-            var checks = needsChecks
-                ? await gitHub.GetChecksAsync(accessToken, tracked.GitHubId, pr.HeadSha, cancellationToken)
-                : null;
+            IReadOnlyList<GitHubPullRequestFile>? files;
+            IReadOnlyList<GitHubReview>? reviews;
+            IReadOnlyList<GitHubCheck>? checks;
+            try
+            {
+                files = needsFiles
+                    ? await gitHub.GetPullRequestFilesAsync(accessToken, tracked.GitHubId, pr.Number, cancellationToken)
+                    : null;
+                reviews = needsReviews
+                    ? await gitHub.GetPullRequestReviewsAsync(accessToken, tracked.GitHubId, pr.Number, cancellationToken)
+                    : null;
+                checks = needsChecks
+                    ? await gitHub.GetChecksAsync(accessToken, tracked.GitHubId, pr.HeadSha, cancellationToken)
+                    : null;
+            }
+            catch (GitHubNotFoundException)
+            {
+                // The list just showed this pull request, so a 404 here is about it alone (for example its head
+                // commit was garbage collected). Leave what is stored and try again next sync; a 404 must not
+                // escape, or it would be read as the user losing access to the whole repository.
+                logger.LogWarning(
+                    "GitHub returned 404 for pull request {Number} in repository {RepositoryId}; skipping it this sync",
+                    pr.Number,
+                    tracked.Id);
+                continue;
+            }
 
             if (entity is null)
             {
@@ -253,10 +302,18 @@ public sealed class PullRequestSyncService(
 
             ApplySummary(entity, pr);
 
-            if (files is not null && reviews is not null)
+            if (files is not null)
             {
                 ReplaceFiles(entity, files);
+            }
+
+            if (reviews is not null)
+            {
                 ReplaceReviews(entity, reviews);
+            }
+
+            if (files is not null || reviews is not null)
+            {
                 entity.DetailsSyncedAt = now;
                 detailsRefreshed++;
             }
@@ -303,14 +360,23 @@ public sealed class PullRequestSyncService(
             return true;
         }
 
+        var active = now - pr.UpdatedAt < ActiveWindow;
+
         if (entity.Checks.Count == 0)
         {
-            // CI can take a while to report; after a day without any check, assume this repository has none.
-            return now - pr.UpdatedAt < MissingChecksRecheckWindow;
+            // CI can take a while to report; after a quiet day without any check, assume there is no CI.
+            return active;
         }
 
-        // Running checks will finish, and failed ones are often re-run. Passing checks on the same commit are final.
-        return entity.Checks.Any(c => c.Outcome is CheckOutcome.Pending or CheckOutcome.Failed);
+        // Passing (or skipped) checks on the same commit are final.
+        if (entity.Checks.All(c => c.Outcome is CheckOutcome.Passed or CheckOutcome.Skipped))
+        {
+            return false;
+        }
+
+        // Running checks finish and failed ones get re-run, but neither changes updated_at. Follow them closely
+        // while the pull request is active, then back off so stuck or permanently red checks cost little.
+        return active || now - entity.ChecksSyncedAt >= IdleChecksRecheckInterval;
     }
 
     private static PullRequest CreatePullRequest(int trackedRepositoryId, GitHubPullRequest pr) => new()

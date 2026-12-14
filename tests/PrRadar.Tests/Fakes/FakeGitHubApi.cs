@@ -22,6 +22,9 @@ internal sealed class FakeGitHubApi : IGitHubApi
     /// <summary>Tokens GitHub rejects as revoked.</summary>
     public HashSet<string> RejectedTokens { get; } = [];
 
+    /// <summary>Tokens whose user cannot see the repository (lost access): GitHub answers 404.</summary>
+    public HashSet<string> HiddenFromTokens { get; } = [];
+
     /// <summary>Call name to the exception it throws, such as "files:2".</summary>
     public Dictionary<string, Exception> FailWith { get; } = [];
 
@@ -59,6 +62,11 @@ internal sealed class FakeGitHubApi : IGitHubApi
         if (RejectedTokens.Contains(accessToken))
         {
             throw new GitHubUnauthorizedException();
+        }
+
+        if (HiddenFromTokens.Contains(accessToken) && call != "repos")
+        {
+            throw new GitHubNotFoundException();
         }
 
         if (FailWith.TryGetValue(call, out var exception))
