@@ -53,7 +53,7 @@ Run `dotnet test` and `npm run lint && npm run typecheck` before declaring a tas
 - Endpoints live in the API project, grouped by feature using `MapGroup` and extension methods (for example `MapRepoEndpoints`). Keep `Program.cs` thin.
 - Use DTOs for API responses. Do not return EF entities directly.
 - Fetch from GitHub in the background sync service and cache in PostgreSQL. Request handlers read from the database and should not call GitHub on every request, except for the manual sync endpoint and `GET /api/repos` (the repo picker list, which is per user and cached in memory for 2 minutes).
-- All GitHub calls go through `IGitHubApi` (`src/PrRadar.Api/GitHub/`). Only `OctokitGitHubApi` references Octokit, and it converts Octokit errors to `GitHubUnauthorizedException`, `GitHubRateLimitException` or `GitHubUnavailableException`.
+- All GitHub calls go through `IGitHubApi` (`src/PrRadar.Api/GitHub/`). Only `OctokitGitHubApi` references Octokit, and it converts Octokit errors to `GitHubUnauthorizedException`, `GitHubRateLimitException`, `GitHubNotFoundException` or `GitHubUnavailableException`. A 404 on a repository during sync means that user lost access: their `TrackedRepositoryUsers` link is removed.
 - Get a user's GitHub token only through `IUserTokenStore`. Tokens are encrypted with Data Protection (`GitHubTokenProtector`); the keys are stored in the `DataProtectionKeys` table.
 
 ## C# conventions

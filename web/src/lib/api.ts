@@ -145,3 +145,35 @@ export async function getRepos(): Promise<Repo[]> {
   if (!Array.isArray(body)) throw new ApiError(0, 'Unexpected repositories response')
   return body.map(parseRepo)
 }
+
+export interface RepoSyncResult {
+  fullName: string
+  openPullRequests: number
+  detailsRefreshed: number
+  checksRefreshed: number
+  removed: number
+  syncedAt: string
+}
+
+function readNumber(record: Record<string, unknown>, key: string): number {
+  const value = record[key]
+  if (typeof value !== 'number') throw new ApiError(0, `Unexpected response: "${key}" is not a number`)
+  return value
+}
+
+/** Starts tracking the repository and fetches its open pull requests now. 404 if the user cannot see it. */
+export async function syncRepo(owner: string, name: string): Promise<RepoSyncResult> {
+  const path = `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/sync`
+  const { response, body } = await send(path, { method: 'POST' })
+  if (!response.ok) throw toApiError(path, response, body)
+  if (!isRecord(body)) throw new ApiError(0, 'Unexpected sync response')
+
+  return {
+    fullName: readString(body, 'fullName'),
+    openPullRequests: readNumber(body, 'openPullRequests'),
+    detailsRefreshed: readNumber(body, 'detailsRefreshed'),
+    checksRefreshed: readNumber(body, 'checksRefreshed'),
+    removed: readNumber(body, 'removed'),
+    syncedAt: readString(body, 'syncedAt'),
+  }
+}

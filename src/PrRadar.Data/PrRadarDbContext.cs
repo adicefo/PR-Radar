@@ -9,6 +9,12 @@ public sealed class PrRadarDbContext(DbContextOptions<PrRadarDbContext> options)
 {
     public DbSet<User> Users => Set<User>();
 
+    public DbSet<TrackedRepository> TrackedRepositories => Set<TrackedRepository>();
+
+    public DbSet<TrackedRepositoryUser> TrackedRepositoryUsers => Set<TrackedRepositoryUser>();
+
+    public DbSet<PullRequest> PullRequests => Set<PullRequest>();
+
     /// <summary>Keys that encrypt stored GitHub tokens and sign-in cookies.</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 

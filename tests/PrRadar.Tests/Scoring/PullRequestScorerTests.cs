@@ -1,0 +1,109 @@
+using PrRadar.Core.Models;
+using PrRadar.Core.Scoring;
+using static PrRadar.Tests.Scoring.TestPullRequests;
+
+namespace PrRadar.Tests.Scoring;
+
+public sealed class PullRequestScorerTests
+{
+    [Fact]
+    public void A_small_approved_green_pull_request_is_low_risk()
+    {
+        var pr = Create(
+            files: [File("src/Api/Program.cs", 10, 2), File("tests/PrRadar.Tests/ProgramTests.cs", 20, 0)],
+            reviews: [Review("bob", ReviewState.Approved)],
+            checks: [Check("build", CheckOutcome.Passed)]);
+
+        var result = PullRequestScorer.Score(pr, ScoringOptions.Default, Now);
+
+        Assert.Equal(1, result.Score); // only the size signal: 32 of 1000 lines
+        Assert.Equal(RiskLevel.Low, result.Level);
+        Assert.Empty(result.FlaggedFiles);
+    }
+
+    [Fact]
+    public void A_large_stale_unreviewed_failing_migration_is_high_risk()
+    {
+        var pr = Create(
+            createdAt: Now.AddDays(-20),
+            files: [File("src/Data/Migrations/0002_Big.cs", 1500, 300), File("src/Data/Data.csproj", 1, 1)],
+            checks: [Check("build", CheckOutcome.Failed)]);
+
+        var result = PullRequestScorer.Score(pr, ScoringOptions.Default, Now);
+
+        Assert.Equal(100, result.Score); // every signal at its full weight
+        Assert.Equal(RiskLevel.High, result.Level);
+        Assert.Equal(["src/Data/Migrations/0002_Big.cs", "src/Data/Data.csproj"], result.FlaggedFiles);
+    }
+
+    [Fact]
+    public void Returns_every_signal_in_a_fixed_order_with_a_reason()
+    {
+        var result = PullRequestScorer.Score(Create(), ScoringOptions.Default, Now);
+
+        Assert.Equal(Enum.GetValues<ScoringSignal>(), result.Signals.Select(s => s.Signal));
+        Assert.All(result.Signals, s => Assert.False(string.IsNullOrWhiteSpace(s.Reason)));
+    }
+
+    [Fact]
+    public void The_score_is_the_sum_of_the_signal_points()
+    {
+        var pr = Create(createdAt: Now.AddDays(-3), files: [File("src/App.cs", 100, 0)]);
+
+        var result = PullRequestScorer.Score(pr, ScoringOptions.Default, Now);
+
+        Assert.Equal(result.Signals.Sum(s => s.Points), result.Score);
+    }
+
+    [Fact]
+    public void An_empty_pull_request_scores_only_what_is_missing()
+    {
+        var result = PullRequestScorer.Score(Create(), ScoringOptions.Default, Now);
+
+        // No reviewer (15) and no CI checks (8); nothing else applies.
+        Assert.Equal(23, result.Score);
+        Assert.Equal(RiskLevel.Low, result.Level);
+    }
+
+    [Fact]
+    public void Caps_the_score_at_100_when_weights_add_up_to_more()
+    {
+        var options = new ScoringOptions
+        {
+            Weights = new SignalWeights { Size = 100, Staleness = 100, RiskyFiles = 100, ReviewState = 100, CiStatus = 100, TestCoverage = 100 },
+        };
+        var pr = Create(files: [File("Migrations/0001_Init.cs", 5000, 0)]);
+
+        Assert.Equal(100, PullRequestScorer.Score(pr, options, Now).Score);
+    }
+
+    [Fact]
+    public void Uses_the_patterns_passed_in()
+    {
+        var options = new ScoringOptions { RiskyFilePatterns = ["*.md"] };
+        var pr = Create(files: [File("Migrations/0001_Init.cs"), File("README.md")]);
+
+        Assert.Equal(["README.md"], PullRequestScorer.Score(pr, options, Now).FlaggedFiles);
+    }
+
+    [Theory]
+    [InlineData(29, RiskLevel.Low)]
+    [InlineData(30, RiskLevel.Medium)]
+    [InlineData(59, RiskLevel.Medium)]
+    [InlineData(60, RiskLevel.High)]
+    [InlineData(0, RiskLevel.Low)]
+    [InlineData(100, RiskLevel.High)]
+    public void Maps_scores_to_levels_at_the_threshold_boundaries(int score, RiskLevel expected)
+    {
+        Assert.Equal(expected, PullRequestScorer.LevelFor(score, ScoringOptions.Default));
+    }
+
+    [Fact]
+    public void Rejects_invalid_options()
+    {
+        var options = new ScoringOptions { StaleAfterDays = 0 };
+
+        var error = Assert.Throws<ArgumentException>(() => PullRequestScorer.Score(Create(), options, Now));
+        Assert.Contains("StaleAfterDays", error.Message);
+    }
+}
