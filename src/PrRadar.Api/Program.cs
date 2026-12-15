@@ -1,12 +1,19 @@
+using System.Text.Json.Serialization;
 using PrRadar.Api.Auth;
 using PrRadar.Api.Endpoints;
 using PrRadar.Api.GitHub;
+using PrRadar.Api.Pulls;
 using PrRadar.Api.Repos;
+using PrRadar.Api.Settings;
 using PrRadar.Api.Sync;
 using PrRadar.Api.Users;
 using PrRadar.Data;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Enums (risk level, signal, review state, check outcome) are sent as names, not numbers.
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 builder.Services.AddPrRadarData(builder.Configuration);
 builder.Services.AddGitHubApi();
@@ -14,6 +21,8 @@ builder.Services.AddUserAccounts();
 builder.Services.AddGitHubAuthentication(builder.Configuration);
 builder.Services.AddRepos();
 builder.Services.AddPullRequestSync(builder.Configuration);
+builder.Services.AddScoringSettings();
+builder.Services.AddPullRequests();
 builder.Services.AddHealthChecks().AddDbContextCheck<PrRadarDbContext>("database");
 
 var app = builder.Build();
@@ -21,9 +30,12 @@ var app = builder.Build();
 app.UseExceptionHandler();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter(); // after sign-in, so limits are per user
 
 app.MapHealthEndpoints();
 app.MapAuthEndpoints();
 app.MapRepoEndpoints();
+app.MapPullRequestEndpoints();
+app.MapSettingsEndpoints();
 
 app.Run();

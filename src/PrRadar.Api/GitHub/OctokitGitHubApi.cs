@@ -63,24 +63,41 @@ public sealed class OctokitGitHubApi : IGitHubApi, IDisposable
             var request = new PullRequestRequest { State = ItemStateFilter.Open };
             var pulls = await CreateClient(accessToken).PullRequest.GetAllForRepository(repositoryId, request, AllPages);
 
-            return pulls
-                .Select(p => new GitHubPullRequest(
-                    p.Id,
-                    p.Number,
-                    p.Title,
-                    p.User?.Login ?? GhostLogin,
-                    p.User?.AvatarUrl,
-                    p.Draft,
-                    p.HtmlUrl,
-                    p.Base.Ref,
-                    p.Head.Ref,
-                    p.Head.Sha,
-                    p.CreatedAt.ToUniversalTime(),
-                    p.UpdatedAt.ToUniversalTime(),
-                    (p.RequestedReviewers ?? []).Select(u => u.Login).ToList(),
-                    (p.RequestedTeams ?? []).Select(t => t.Slug).ToList(),
-                    (p.Labels ?? []).Select(l => l.Name).ToList()))
-                .ToList();
+            return pulls.Select(ToPullRequest).ToList();
+        }, cancellationToken);
+
+    public Task<IReadOnlyList<GitHubPullRequest>> GetClosedPullRequestsAsync(
+        string accessToken,
+        long repositoryId,
+        DateTimeOffset updatedSince,
+        int maxPages,
+        CancellationToken cancellationToken) =>
+        CallAsync<IReadOnlyList<GitHubPullRequest>>(async () =>
+        {
+            var client = CreateClient(accessToken);
+            var request = new PullRequestRequest
+            {
+                State = ItemStateFilter.Closed,
+                SortProperty = PullRequestSort.Updated,
+                SortDirection = SortDirection.Descending,
+            };
+
+            // Newest first, so paging stops at the first page that reaches back past updatedSince instead of
+            // walking the repository's whole history.
+            var result = new List<GitHubPullRequest>();
+            for (var page = 1; page <= maxPages; page++)
+            {
+                var options = new ApiOptions { PageSize = 100, PageCount = 1, StartPage = page };
+                var pulls = await client.PullRequest.GetAllForRepository(repositoryId, request, options);
+
+                result.AddRange(pulls.Where(p => p.UpdatedAt >= updatedSince).Select(ToPullRequest));
+                if (pulls.Count < 100 || pulls[^1].UpdatedAt < updatedSince)
+                {
+                    break;
+                }
+            }
+
+            return result;
         }, cancellationToken);
 
     public Task<IReadOnlyList<GitHubPullRequestFile>> GetPullRequestFilesAsync(
@@ -166,6 +183,25 @@ public sealed class OctokitGitHubApi : IGitHubApi, IDisposable
         }, cancellationToken);
 
     public void Dispose() => httpClient.Dispose();
+
+    private static GitHubPullRequest ToPullRequest(PullRequest p) => new(
+        p.Id,
+        p.Number,
+        p.Title,
+        p.User?.Login ?? GhostLogin,
+        p.User?.AvatarUrl,
+        p.Draft,
+        p.HtmlUrl,
+        p.Base.Ref,
+        p.Head.Ref,
+        p.Head.Sha,
+        p.CreatedAt.ToUniversalTime(),
+        p.UpdatedAt.ToUniversalTime(),
+        (p.RequestedReviewers ?? []).Select(u => u.Login).ToList(),
+        (p.RequestedTeams ?? []).Select(t => t.Slug).ToList(),
+        (p.Labels ?? []).Select(l => l.Name).ToList(),
+        p.ClosedAt?.ToUniversalTime(),
+        p.MergedAt?.ToUniversalTime());
 
     private GitHubClient CreateClient(string accessToken)
     {

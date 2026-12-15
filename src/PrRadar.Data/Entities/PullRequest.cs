@@ -1,7 +1,9 @@
 namespace PrRadar.Data.Entities;
 
 /// <summary>
-/// An open pull request, as last synced from GitHub. Only metadata is stored: no description, source code or diffs.
+/// A pull request, as last synced from GitHub. Only metadata is stored: no description, source code or diffs.
+/// Open pull requests are scored; closed and merged ones are kept for a while (<c>Sync:ClosedHistoryDays</c>) for
+/// insights.
 /// </summary>
 public sealed class PullRequest
 {
@@ -22,6 +24,14 @@ public sealed class PullRequest
     public string? AuthorAvatarUrl { get; set; }
 
     public bool IsDraft { get; set; }
+
+    public PullRequestState State { get; set; }
+
+    /// <summary>When it was closed or merged; null while open.</summary>
+    public DateTimeOffset? ClosedAt { get; set; }
+
+    /// <summary>When it was merged; null unless <see cref="State"/> is <see cref="PullRequestState.Merged"/>.</summary>
+    public DateTimeOffset? MergedAt { get; set; }
 
     public required string HtmlUrl { get; set; }
 
@@ -53,11 +63,14 @@ public sealed class PullRequest
 
     public List<string> Labels { get; set; } = [];
 
-    /// <summary>When files and reviews were last fetched.</summary>
-    public DateTimeOffset DetailsSyncedAt { get; set; }
+    /// <summary>
+    /// When files and reviews were last fetched; null if never, which is the case for a pull request first seen
+    /// after it was already closed (only its summary is stored, so line counts are 0).
+    /// </summary>
+    public DateTimeOffset? DetailsSyncedAt { get; set; }
 
-    /// <summary>When checks were last fetched.</summary>
-    public DateTimeOffset ChecksSyncedAt { get; set; }
+    /// <summary>When checks were last fetched; null if never.</summary>
+    public DateTimeOffset? ChecksSyncedAt { get; set; }
 
     public List<PullRequestFile> Files { get; set; } = [];
 

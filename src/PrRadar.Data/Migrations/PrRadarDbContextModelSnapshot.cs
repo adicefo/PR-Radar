@@ -68,7 +68,10 @@ namespace PrRadar.Data.Migrations
                     b.Property<int>("ChangedFiles")
                         .HasColumnType("integer");
 
-                    b.Property<DateTimeOffset>("ChecksSyncedAt")
+                    b.Property<DateTimeOffset?>("ChecksSyncedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -77,7 +80,7 @@ namespace PrRadar.Data.Migrations
                     b.Property<int>("Deletions")
                         .HasColumnType("integer");
 
-                    b.Property<DateTimeOffset>("DetailsSyncedAt")
+                    b.Property<DateTimeOffset?>("DetailsSyncedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<long>("GitHubId")
@@ -104,6 +107,9 @@ namespace PrRadar.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.Property<DateTimeOffset?>("MergedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("Number")
                         .HasColumnType("integer");
 
@@ -114,6 +120,11 @@ namespace PrRadar.Data.Migrations
                     b.PrimitiveCollection<List<string>>("RequestedTeams")
                         .IsRequired()
                         .HasColumnType("text[]");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -129,6 +140,8 @@ namespace PrRadar.Data.Migrations
 
                     b.HasIndex("TrackedRepositoryId", "Number")
                         .IsUnique();
+
+                    b.HasIndex("TrackedRepositoryId", "State");
 
                     b.ToTable("PullRequests");
                 });
@@ -234,6 +247,64 @@ namespace PrRadar.Data.Migrations
                     b.HasIndex("PullRequestId");
 
                     b.ToTable("PullRequestReviews", (string)null);
+                });
+
+            modelBuilder.Entity("PrRadar.Data.Entities.ScoringSettings", b =>
+                {
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CiStatusWeight")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("HighRiskThreshold")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("LargeChangeFiles")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("LargeChangeLines")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("MediumRiskThreshold")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ReviewStateWeight")
+                        .HasColumnType("integer");
+
+                    b.PrimitiveCollection<List<string>>("RiskyFilePatterns")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<int>("RiskyFilesWeight")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SizeWeight")
+                        .HasColumnType("integer");
+
+                    b.PrimitiveCollection<List<string>>("SourceFilePatterns")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<int>("StaleAfterDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("StalenessWeight")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TestCoverageWeight")
+                        .HasColumnType("integer");
+
+                    b.PrimitiveCollection<List<string>>("TestFilePatterns")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("ScoringSettings", (string)null);
                 });
 
             modelBuilder.Entity("PrRadar.Data.Entities.TrackedRepository", b =>
@@ -392,6 +463,17 @@ namespace PrRadar.Data.Migrations
                         .HasForeignKey("PullRequestId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("PrRadar.Data.Entities.ScoringSettings", b =>
+                {
+                    b.HasOne("PrRadar.Data.Entities.User", "User")
+                        .WithOne()
+                        .HasForeignKey("PrRadar.Data.Entities.ScoringSettings", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("PrRadar.Data.Entities.TrackedRepositoryUser", b =>

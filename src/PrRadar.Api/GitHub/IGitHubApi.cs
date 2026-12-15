@@ -18,6 +18,18 @@ public interface IGitHubApi
         long repositoryId,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Closed and merged pull requests updated at or after <paramref name="updatedSince"/>, most recently updated
+    /// first. Pages are fetched only until they reach older pull requests, and at most <paramref name="maxPages"/>
+    /// pages of 100.
+    /// </summary>
+    Task<IReadOnlyList<GitHubPullRequest>> GetClosedPullRequestsAsync(
+        string accessToken,
+        long repositoryId,
+        DateTimeOffset updatedSince,
+        int maxPages,
+        CancellationToken cancellationToken);
+
     /// <summary>The files a pull request changes (GitHub returns at most 3,000). Pages are fetched for you.</summary>
     Task<IReadOnlyList<GitHubPullRequestFile>> GetPullRequestFilesAsync(
         string accessToken,

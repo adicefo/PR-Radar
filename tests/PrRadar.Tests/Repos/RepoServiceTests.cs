@@ -104,6 +104,10 @@ public sealed class RepoServiceTests
             string accessToken, long repositoryId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<IReadOnlyList<GitHubPullRequest>> GetClosedPullRequestsAsync(
+            string accessToken, long repositoryId, DateTimeOffset updatedSince, int maxPages, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<IReadOnlyList<GitHubPullRequestFile>> GetPullRequestFilesAsync(
             string accessToken, long repositoryId, int number, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

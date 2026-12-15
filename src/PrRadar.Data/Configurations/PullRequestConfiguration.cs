@@ -14,6 +14,9 @@ internal sealed class PullRequestConfiguration : IEntityTypeConfiguration<PullRe
     {
         builder.HasIndex(p => new { p.TrackedRepositoryId, p.Number }).IsUnique();
 
+        builder.HasIndex(p => new { p.TrackedRepositoryId, p.State });
+
+        builder.Property(p => p.State).HasConversion<string>().HasMaxLength(16);
         builder.Property(p => p.HeadSha).HasMaxLength(64);
         builder.Property(p => p.HtmlUrl).HasMaxLength(2048);
         builder.Property(p => p.AuthorAvatarUrl).HasMaxLength(2048);

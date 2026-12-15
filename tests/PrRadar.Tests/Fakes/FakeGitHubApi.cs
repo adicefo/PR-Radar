@@ -12,6 +12,12 @@ internal sealed class FakeGitHubApi : IGitHubApi
 
     public List<GitHubPullRequest> OpenPullRequests { get; set; } = [];
 
+    /// <summary>Closed and merged pull requests, in any order; the fake sorts and filters them like GitHub.</summary>
+    public List<GitHubPullRequest> ClosedPullRequests { get; set; } = [];
+
+    /// <summary>The updatedSince of each closed-list call, so tests can check how far back sync looked.</summary>
+    public List<DateTimeOffset> ClosedSince { get; } = [];
+
     public Dictionary<int, IReadOnlyList<GitHubPullRequestFile>> Files { get; } = [];
 
     public Dictionary<int, IReadOnlyList<GitHubReview>> Reviews { get; } = [];
@@ -41,6 +47,20 @@ internal sealed class FakeGitHubApi : IGitHubApi
     public Task<IReadOnlyList<GitHubPullRequest>> GetOpenPullRequestsAsync(
         string accessToken, long repositoryId, CancellationToken cancellationToken) =>
         Respond<IReadOnlyList<GitHubPullRequest>>("pulls", accessToken, OpenPullRequests.ToList());
+
+    public Task<IReadOnlyList<GitHubPullRequest>> GetClosedPullRequestsAsync(
+        string accessToken, long repositoryId, DateTimeOffset updatedSince, int maxPages, CancellationToken cancellationToken)
+    {
+        ClosedSince.Add(updatedSince);
+        return Respond<IReadOnlyList<GitHubPullRequest>>(
+            "closed",
+            accessToken,
+            ClosedPullRequests
+                .Where(p => p.UpdatedAt >= updatedSince)
+                .OrderByDescending(p => p.UpdatedAt)
+                .Take(maxPages * 100)
+                .ToList());
+    }
 
     public Task<IReadOnlyList<GitHubPullRequestFile>> GetPullRequestFilesAsync(
         string accessToken, long repositoryId, int number, CancellationToken cancellationToken) =>

@@ -11,6 +11,7 @@ public static class RepoEndpoints
     {
         services.AddMemoryCache();
         services.AddScoped<RepoService>();
+        services.AddScoped<TrackedRepoService>();
         return services;
     }
 
@@ -19,9 +20,43 @@ public static class RepoEndpoints
         var group = app.MapGroup("/api/repos").WithTags("Repos").RequireAuthorization();
 
         group.MapGet("", ListMyReposAsync);
-        group.MapPost("{owner}/{name}/sync", SyncRepoAsync);
+        group.MapGet("tracked", ListTrackedReposAsync);
+        group.MapPost("{owner}/{name}/sync", SyncRepoAsync).RequireRateLimiting(ManualSyncRateLimit.PolicyName);
+        group.MapDelete("{owner}/{name}/track", UntrackRepoAsync);
 
         return app;
+    }
+
+    /// <summary>Repositories the signed-in user tracks, with their sync state. Read from the database only.</summary>
+    private static async Task<Results<Ok<IReadOnlyList<TrackedRepoResponse>>, UnauthorizedHttpResult>> ListTrackedReposAsync(
+        ClaimsPrincipal principal,
+        TrackedRepoService tracked,
+        CancellationToken cancellationToken)
+    {
+        if (principal.GetUserId() is not { } userId)
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        return TypedResults.Ok(await tracked.ListForUserAsync(userId, cancellationToken));
+    }
+
+    /// <summary>Stops tracking the repository for the signed-in user. 404 when they do not track it.</summary>
+    private static async Task<Results<NoContent, NotFound, UnauthorizedHttpResult>> UntrackRepoAsync(
+        string owner,
+        string name,
+        ClaimsPrincipal principal,
+        TrackedRepoService tracked,
+        CancellationToken cancellationToken)
+    {
+        if (principal.GetUserId() is not { } userId)
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        return await tracked.UntrackAsync(userId, owner, name, cancellationToken)
+            ? TypedResults.NoContent()
+            : TypedResults.NotFound();
     }
 
     private static async Task<Results<Ok<IReadOnlyList<RepoResponse>>, UnauthorizedHttpResult>> ListMyReposAsync(
