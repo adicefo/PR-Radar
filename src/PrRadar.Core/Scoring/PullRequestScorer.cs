@@ -11,6 +11,21 @@ public static class PullRequestScorer
     public static ScoreResult Score(PullRequestSnapshot pullRequest, ScoringOptions options, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(pullRequest);
+        return ScoreAll([pullRequest], options, now)[0];
+    }
+
+    /// <summary>
+    /// Scores many pull requests with the same options, checking the options and compiling their file patterns
+    /// once instead of once per pull request. Results are in the same order as <paramref name="pullRequests"/>.
+    /// </summary>
+    /// <param name="now">The moment to measure staleness from. Passed in so scoring never reads the clock.</param>
+    /// <exception cref="ArgumentException">The options are invalid; see <see cref="ScoringOptions.Validate"/>.</exception>
+    public static IReadOnlyList<ScoreResult> ScoreAll(
+        IReadOnlyList<PullRequestSnapshot> pullRequests,
+        ScoringOptions options,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(pullRequests);
         ArgumentNullException.ThrowIfNull(options);
 
         var errors = options.Validate();
@@ -19,7 +34,28 @@ public static class PullRequestScorer
             throw new ArgumentException($"Invalid scoring options: {string.Join(" ", errors)}", nameof(options));
         }
 
-        var riskyMatches = RiskyFilesSignal.FindMatches(pullRequest.Files, Compile(options.RiskyFilePatterns));
+        var patterns = new CompiledPatterns(
+            Compile(options.RiskyFilePatterns),
+            Compile(options.TestFilePatterns),
+            Compile(options.SourceFilePatterns));
+
+        return pullRequests.Select(pr => ScoreOne(pr, options, patterns, now)).ToList();
+    }
+
+    public static RiskLevel LevelFor(int score, ScoringOptions options) =>
+        score >= options.HighRiskThreshold ? RiskLevel.High
+        : score >= options.MediumRiskThreshold ? RiskLevel.Medium
+        : RiskLevel.Low;
+
+    private static ScoreResult ScoreOne(
+        PullRequestSnapshot pullRequest,
+        ScoringOptions options,
+        CompiledPatterns patterns,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(pullRequest);
+
+        var riskyMatches = RiskyFilesSignal.FindMatches(pullRequest.Files, patterns.Risky);
         var weights = options.Weights;
 
         SignalResult[] signals =
@@ -29,11 +65,7 @@ public static class PullRequestScorer
             RiskyFilesSignal.Evaluate(riskyMatches, weights.RiskyFiles),
             ReviewStateSignal.Evaluate(pullRequest, weights.ReviewState),
             CiStatusSignal.Evaluate(pullRequest.Checks, weights.CiStatus),
-            TestCoverageSignal.Evaluate(
-                pullRequest.Files,
-                Compile(options.TestFilePatterns),
-                Compile(options.SourceFilePatterns),
-                weights.TestCoverage),
+            TestCoverageSignal.Evaluate(pullRequest.Files, patterns.Test, patterns.Source, weights.TestCoverage),
         ];
 
         var score = Math.Min(100, signals.Sum(s => s.Points));
@@ -44,11 +76,11 @@ public static class PullRequestScorer
             riskyMatches.Select(m => m.Path).ToList());
     }
 
-    public static RiskLevel LevelFor(int score, ScoringOptions options) =>
-        score >= options.HighRiskThreshold ? RiskLevel.High
-        : score >= options.MediumRiskThreshold ? RiskLevel.Medium
-        : RiskLevel.Low;
-
     private static List<GlobPattern> Compile(IReadOnlyList<string> patterns) =>
         patterns.Select(p => new GlobPattern(p)).ToList();
+
+    private sealed record CompiledPatterns(
+        IReadOnlyList<GlobPattern> Risky,
+        IReadOnlyList<GlobPattern> Test,
+        IReadOnlyList<GlobPattern> Source);
 }

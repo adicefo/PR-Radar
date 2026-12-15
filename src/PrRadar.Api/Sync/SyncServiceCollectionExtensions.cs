@@ -13,6 +13,7 @@ public static class SyncServiceCollectionExtensions
         services.AddSingleton<RepositorySyncLocks>();
         services.AddScoped<PullRequestSyncService>();
         services.AddHostedService<PullRequestSyncWorker>();
+        services.AddManualSyncRateLimit();
         return services;
     }
 }

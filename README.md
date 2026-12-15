@@ -188,10 +188,13 @@ Docker must be running: data and sync tests start a throwaway PostgreSQL 17 cont
 | `GitHub:Scopes` | OAuth scopes requested at sign-in | `read:user`, `repo` |
 | `Sync:Enabled` | Turns the background sync on or off (manual sync always works) | `true` |
 | `Sync:IntervalMinutes` | How often PRs are refreshed (1 to 1440) | `15` |
-| `Scoring:StaleAfterDays` | Days before a PR counts as stale | `7` |
+| `Sync:ClosedHistoryDays` | Days of closed and merged PRs kept for insights; a repo's first sync fetches this much history (1 to 365) | `90` |
+| `Sync:ManualSyncPermitLimit` | Manual syncs one user may start per window (1 to 100) | `5` |
+| `Sync:ManualSyncWindowSeconds` | Length of that window in seconds (1 to 3600) | `60` |
+| `Sync:ManualSyncLimitScope` | What the manual sync limit counts: `User` (all of a user's syncs) or `UserAndRepo` (each repo separately) | `User` |
 | `ConnectionStrings:PrRadar` | PostgreSQL connection string | none |
 
-Risky-file patterns and signal weights are editable in the UI and stored in the database.
+Scoring settings (signal weights, risk thresholds, days before a PR counts as stale, and the risky, test and source file patterns) are stored per user in the database and read and written through `/api/settings`. Until a user saves their own, the defaults apply (for example, stale after 7 days).
 
 ## 🔌 API overview
 
@@ -200,17 +203,22 @@ Risky-file patterns and signal weights are editable in the UI and stored in the 
 | `GET` | `/api/auth/login?returnUrl=/` | Starts GitHub sign-in (open it in the browser, not with fetch) |
 | `GET` | `/api/auth/me` | The signed-in user, or `401` |
 | `POST` | `/api/auth/logout` | Signs out |
-| `GET` | `/api/repos` | Repositories available to the signed-in user |
-| `GET` | `/api/repos/{owner}/{name}/pulls` | Ranked open PRs with scores |
-| `GET` | `/api/pulls/{id}` | PR detail with score breakdown |
-| `POST` | `/api/repos/{owner}/{name}/sync` | Track the repository and refresh its PRs now (`404` if you can't see it, `429` while rate limited) |
-| `GET` | `/api/insights/{owner}/{name}` | Aggregated metrics for charts |
-| `GET` / `PUT` | `/api/settings` | Read or update weights and patterns |
+| `GET` | `/api/repos` | Repositories available to the signed-in user (from GitHub, cached for 2 minutes) |
+| `GET` | `/api/repos/tracked` | Repositories you track, with open PR count and last sync time or error |
+| `POST` | `/api/repos/{owner}/{name}/sync` | Track the repository and refresh its PRs now (`404` if you can't see it; `429` with `Retry-After` while GitHub rate limits your token or you exceed the manual sync limit) |
+| `DELETE` | `/api/repos/{owner}/{name}/track` | Stop tracking; the repo's stored PRs are deleted once nobody tracks it (`404` if you don't track it) |
+| `GET` | `/api/repos/{owner}/{name}/pulls` | Open PRs scored with your settings, highest score first, each with every signal's points and reason (`404` unless you track the repo) |
+| `GET` | `/api/pulls/{id}` | PR detail: state (open, closed or merged), score breakdown, flagged files, review timeline and checks (`404` unless you track its repo) |
+| `GET` / `PUT` | `/api/settings` | Read or replace your scoring settings (`PUT` returns `400` listing every invalid value) |
+| `GET` | `/api/insights/{owner}/{name}` | Aggregated metrics for charts (planned) |
+
+Enum values (risk level, signal, review state, check outcome) are sent as names, for example `"High"`. Scores are worked out on every read, not stored, because staleness changes over time.
 
 ## 🔒 Privacy and rate limits
 
 - PR Radar only reads metadata it needs (titles, authors, changed file paths, review and check status). It does not store source code.
-- Authenticated requests get roughly 5,000 GitHub API calls per hour. Local caching and scheduled sync keep usage far below that.
+- Authenticated requests get roughly 5,000 GitHub API calls per hour. Local caching and scheduled sync keep usage far below that, and manual syncs are limited per user.
+- Closed and merged PRs are kept for `Sync:ClosedHistoryDays` (metadata only, as above) for the insights page, then deleted.
 - Tokens are stored server-side and never exposed to the browser.
 
 ## 🗺️ Roadmap

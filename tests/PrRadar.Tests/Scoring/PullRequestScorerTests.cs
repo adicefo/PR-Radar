@@ -106,4 +106,40 @@ public sealed class PullRequestScorerTests
         var error = Assert.Throws<ArgumentException>(() => PullRequestScorer.Score(Create(), options, Now));
         Assert.Contains("StaleAfterDays", error.Message);
     }
+
+    [Fact]
+    public void ScoreAll_gives_the_same_results_as_scoring_one_at_a_time_in_input_order()
+    {
+        PullRequestSnapshot[] pullRequests =
+        [
+            Create(files: [File("src/App.cs", 10, 2)], checks: [Check("build", CheckOutcome.Passed)]) with { Number = 1 },
+            Create(createdAt: Now.AddDays(-20), files: [File("src/Migrations/0002.cs", 1500, 0)]) with { Number = 2 },
+            Create(isDraft: true) with { Number = 3 },
+        ];
+
+        var all = PullRequestScorer.ScoreAll(pullRequests, ScoringOptions.Default, Now);
+
+        Assert.Equal(3, all.Count);
+        for (var i = 0; i < pullRequests.Length; i++)
+        {
+            var single = PullRequestScorer.Score(pullRequests[i], ScoringOptions.Default, Now);
+            Assert.Equal((single.Score, single.Level), (all[i].Score, all[i].Level));
+            Assert.Equal(single.Signals, all[i].Signals);
+            Assert.Equal(single.FlaggedFiles, all[i].FlaggedFiles);
+        }
+    }
+
+    [Fact]
+    public void ScoreAll_of_no_pull_requests_is_empty()
+    {
+        Assert.Empty(PullRequestScorer.ScoreAll([], ScoringOptions.Default, Now));
+    }
+
+    [Fact]
+    public void ScoreAll_rejects_invalid_options_even_with_no_pull_requests()
+    {
+        var options = new ScoringOptions { HighRiskThreshold = 101 };
+
+        Assert.Throws<ArgumentException>(() => PullRequestScorer.ScoreAll([], options, Now));
+    }
 }

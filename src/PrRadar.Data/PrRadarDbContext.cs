@@ -15,6 +15,8 @@ public sealed class PrRadarDbContext(DbContextOptions<PrRadarDbContext> options)
 
     public DbSet<PullRequest> PullRequests => Set<PullRequest>();
 
+    public DbSet<ScoringSettings> ScoringSettings => Set<ScoringSettings>();
+
     /// <summary>Keys that encrypt stored GitHub tokens and sign-in cookies.</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 

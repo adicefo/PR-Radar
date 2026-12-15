@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using PrRadar.Api.GitHub;
 using PrRadar.Api.Repos;
 using PrRadar.Api.Users;
@@ -10,6 +11,8 @@ namespace PrRadar.Api.Sync;
 
 /// <summary>
 /// Copies a repository's open pull requests, with their files, reviews and checks, from GitHub into the database.
+/// Pull requests that close are kept, marked closed or merged, for <see cref="SyncOptions.ClosedHistoryDays"/>; so
+/// are pull requests that were opened and closed between two syncs (their summary only), for insights.
 /// <para>
 /// To stay well inside GitHub's rate limit (Octokit cannot send ETags, so this does the same job):
 /// <list type="bullet">
@@ -33,6 +36,7 @@ public sealed class PullRequestSyncService(
     GitHubRateLimitGate rateLimits,
     RepositorySyncLocks locks,
     TimeProvider timeProvider,
+    IOptions<SyncOptions> options,
     ILogger<PullRequestSyncService> logger)
 {
     /// <summary>A pull request updated more recently than this is "active": unsettled checks are fetched every sync.</summary>
@@ -40,6 +44,15 @@ public sealed class PullRequestSyncService(
 
     /// <summary>How often running or failing checks on an idle pull request are fetched again (re-runs, stuck checks).</summary>
     public static readonly TimeSpan IdleChecksRecheckInterval = TimeSpan.FromHours(6);
+
+    /// <summary>
+    /// Closed pull requests are listed from a little before the last sync, so a clock difference with GitHub never
+    /// makes one slip through.
+    /// </summary>
+    public static readonly TimeSpan ClosedListOverlap = TimeSpan.FromHours(1);
+
+    /// <summary>Most pages of 100 closed pull requests one sync reads, to cap the cost of a first sync.</summary>
+    public const int MaxClosedPages = 20;
 
     /// <summary>
     /// Starts tracking the repository for the user and syncs it now. Returns null when the user cannot see a
@@ -244,14 +257,19 @@ public sealed class PullRequestSyncService(
         CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
+        var historyStart = now.AddDays(-options.Value.ClosedHistoryDays);
         var open = await gitHub.GetOpenPullRequestsAsync(accessToken, tracked.GitHubId, cancellationToken);
+        var openNumbers = open.Select(p => p.Number).ToList();
 
-        var stored = await db.PullRequests
-            .Where(p => p.TrackedRepositoryId == tracked.Id)
-            .Include(p => p.Files)
-            .Include(p => p.Reviews)
-            .Include(p => p.Checks)
-            .AsSplitQuery()
+        // Only pull requests stored as open, plus closed ones that are open again (reopened), need their details
+        // compared; the closed history is never loaded whole.
+        var stored = await WithDetails()
+            .Where(p => p.TrackedRepositoryId == tracked.Id && p.State == PullRequestState.Open)
+            .ToDictionaryAsync(p => p.Number, cancellationToken);
+        var reopened = await WithDetails()
+            .Where(p => p.TrackedRepositoryId == tracked.Id
+                && p.State != PullRequestState.Open
+                && openNumbers.Contains(p.Number))
             .ToDictionaryAsync(p => p.Number, cancellationToken);
 
         var detailsRefreshed = 0;
@@ -259,12 +277,16 @@ public sealed class PullRequestSyncService(
 
         foreach (var pr in open)
         {
-            stored.Remove(pr.Number, out var entity);
+            if (!stored.Remove(pr.Number, out var entity))
+            {
+                reopened.Remove(pr.Number, out entity);
+            }
 
             // Comments and labels bump updated_at but cannot change the files, so files wait for new code.
-            var needsFiles = entity is null || entity.HeadSha != pr.HeadSha || entity.BaseBranch != pr.BaseBranch;
-            var needsReviews = entity is null || entity.UpdatedAt != pr.UpdatedAt;
-            var needsChecks = entity is null || NeedsChecks(entity, pr, now);
+            // A pull request first stored after it closed has no details yet (DetailsSyncedAt is null).
+            var needsFiles = entity?.DetailsSyncedAt is null || entity.HeadSha != pr.HeadSha || entity.BaseBranch != pr.BaseBranch;
+            var needsReviews = entity?.DetailsSyncedAt is null || entity.UpdatedAt != pr.UpdatedAt;
+            var needsChecks = entity?.ChecksSyncedAt is null || NeedsChecks(entity, entity.ChecksSyncedAt.Value, pr, now);
 
             // Fetch everything before changing anything, so a GitHub failure never leaves a half-updated row.
             IReadOnlyList<GitHubPullRequestFile>? files;
@@ -329,8 +351,11 @@ public sealed class PullRequestSyncService(
             await db.SaveChangesAsync(cancellationToken);
         }
 
-        // Whatever is left was merged or closed since the last sync.
-        db.PullRequests.RemoveRange(stored.Values);
+        // Whatever is left in `stored` was open at the last sync and is closed or merged now.
+        var noLongerOpen = stored.Count;
+        var (closedStored, pruned) = await SyncClosedPullRequestsAsync(
+            tracked, accessToken, stored, openNumbers, historyStart, cancellationToken);
+
         tracked.LastSyncedAt = now;
         tracked.LastSyncError = null;
         tracked.LastSyncErrorAt = null;
@@ -343,17 +368,98 @@ public sealed class PullRequestSyncService(
         await db.SaveChangesAsync(cancellationToken);
 
         logger.LogInformation(
-            "Synced repository {RepositoryId}: {OpenCount} open pull requests, {DetailsRefreshed} refreshed, {ChecksRefreshed} with new checks, {RemovedCount} removed",
+            "Synced repository {RepositoryId}: {OpenCount} open pull requests, {DetailsRefreshed} refreshed, {ChecksRefreshed} with new checks, {NoLongerOpen} no longer open, {ClosedStored} closed stored, {Pruned} old closed deleted",
             tracked.Id,
             open.Count,
             detailsRefreshed,
             checksRefreshed,
-            stored.Count);
+            noLongerOpen,
+            closedStored,
+            pruned);
 
-        return new RepoSyncResult(open.Count, detailsRefreshed, checksRefreshed, stored.Count, now);
+        return new RepoSyncResult(open.Count, detailsRefreshed, checksRefreshed, noLongerOpen, now);
     }
 
-    private static bool NeedsChecks(PullRequest entity, GitHubPullRequest pr, DateTimeOffset now)
+    /// <summary>
+    /// Marks pull requests that stopped being open as closed or merged, stores ones that opened and closed between
+    /// syncs, and deletes closed ones older than the history window. Changes are saved by the caller.
+    /// </summary>
+    /// <param name="noLongerOpen">Stored as open, but missing from GitHub's open list. Emptied by this method.</param>
+    /// <returns>How many closed pull requests were stored or updated, and how many old ones were deleted.</returns>
+    private async Task<(int ClosedStored, int Pruned)> SyncClosedPullRequestsAsync(
+        TrackedRepository tracked,
+        string accessToken,
+        Dictionary<int, PullRequest> noLongerOpen,
+        List<int> openNumbers,
+        DateTimeOffset historyStart,
+        CancellationToken cancellationToken)
+    {
+        // Before anything closed is loaded, so the delete never removes a row this context is about to update.
+        var pruned = await db.PullRequests
+            .Where(p => p.TrackedRepositoryId == tracked.Id
+                && p.State != PullRequestState.Open
+                && p.ClosedAt < historyStart)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        // The first sync reads the whole history window; later ones only what changed since the last sync.
+        var since = tracked.LastSyncedAt is { } lastSynced && lastSynced - ClosedListOverlap > historyStart
+            ? lastSynced - ClosedListOverlap
+            : historyStart;
+        var closed = (await gitHub.GetClosedPullRequestsAsync(
+                accessToken, tracked.GitHubId, since, MaxClosedPages, cancellationToken))
+            .Where(p => !openNumbers.Contains(p.Number) && (p.ClosedAt ?? since) >= historyStart)
+            .DistinctBy(p => p.Number)
+            .ToList();
+
+        var closedNumbers = closed.Select(p => p.Number).ToList();
+        var known = await db.PullRequests
+            .Where(p => p.TrackedRepositoryId == tracked.Id
+                && p.State != PullRequestState.Open
+                && closedNumbers.Contains(p.Number))
+            .ToDictionaryAsync(p => p.Number, cancellationToken);
+
+        foreach (var pr in closed)
+        {
+            // Closed since the last sync (its files, reviews and checks are kept), already stored as closed,
+            // or never seen open: then only its summary is stored.
+            if (!noLongerOpen.Remove(pr.Number, out var entity) && !known.TryGetValue(pr.Number, out entity))
+            {
+                entity = CreatePullRequest(tracked.Id, pr);
+                db.PullRequests.Add(entity);
+            }
+
+            ApplySummary(entity, pr);
+            if (entity.State == PullRequestState.Open)
+            {
+                // GitHub listed it as closed without a closing time; record it as closed now rather than open.
+                entity.State = PullRequestState.Closed;
+                entity.ClosedAt = timeProvider.GetUtcNow();
+            }
+        }
+
+        if (noLongerOpen.Count > 0)
+        {
+            // Not open and not in the closed list: only possible after a very long gap between syncs, or if the
+            // pull request was deleted. Its fate is unknown, so it is not kept as history.
+            logger.LogInformation(
+                "{Count} pull requests in repository {RepositoryId} are neither open nor recently closed; deleting them",
+                noLongerOpen.Count,
+                tracked.Id);
+            db.PullRequests.RemoveRange(noLongerOpen.Values);
+            noLongerOpen.Clear();
+        }
+
+        return (closed.Count, pruned);
+    }
+
+    private IQueryable<PullRequest> WithDetails() =>
+        db.PullRequests
+            .Include(p => p.Files)
+            .Include(p => p.Reviews)
+            .Include(p => p.Checks)
+            .AsSplitQuery();
+
+    private static bool NeedsChecks(PullRequest entity, DateTimeOffset checksSyncedAt, GitHubPullRequest pr, DateTimeOffset now)
     {
         if (entity.HeadSha != pr.HeadSha)
         {
@@ -376,7 +482,7 @@ public sealed class PullRequestSyncService(
 
         // Running checks finish and failed ones get re-run, but neither changes updated_at. Follow them closely
         // while the pull request is active, then back off so stuck or permanently red checks cost little.
-        return active || now - entity.ChecksSyncedAt >= IdleChecksRecheckInterval;
+        return active || now - checksSyncedAt >= IdleChecksRecheckInterval;
     }
 
     private static PullRequest CreatePullRequest(int trackedRepositoryId, GitHubPullRequest pr) => new()
@@ -405,6 +511,11 @@ public sealed class PullRequestSyncService(
         entity.HeadSha = pr.HeadSha;
         entity.CreatedAt = pr.CreatedAt;
         entity.UpdatedAt = pr.UpdatedAt;
+        entity.State = pr.MergedAt is not null ? PullRequestState.Merged
+            : pr.ClosedAt is not null ? PullRequestState.Closed
+            : PullRequestState.Open;
+        entity.ClosedAt = pr.ClosedAt;
+        entity.MergedAt = pr.MergedAt;
         entity.RequestedReviewers = [.. pr.RequestedReviewers];
         entity.RequestedTeams = [.. pr.RequestedTeams];
         entity.Labels = [.. pr.Labels];
