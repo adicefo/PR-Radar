@@ -32,6 +32,40 @@ function readOptionalString(record: Record<string, unknown>, key: string): strin
   return value
 }
 
+function readNumber(record: Record<string, unknown>, key: string): number {
+  const value = record[key]
+  if (typeof value !== 'number') throw new ApiError(0, `Unexpected response: "${key}" is not a number`)
+  return value
+}
+
+function readBoolean(record: Record<string, unknown>, key: string): boolean {
+  const value = record[key]
+  if (typeof value !== 'boolean') throw new ApiError(0, `Unexpected response: "${key}" is not a boolean`)
+  return value
+}
+
+function readStringArray(record: Record<string, unknown>, key: string): string[] {
+  const value = record[key]
+  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
+    throw new ApiError(0, `Unexpected response: "${key}" is not a list of strings`)
+  }
+  return value
+}
+
+/** Only ever link to https URLs, never javascript: or similar. */
+function readHttpsUrl(record: Record<string, unknown>, key: string): string {
+  const url = readString(record, key)
+  if (!url.startsWith('https://')) throw new ApiError(0, `Unexpected response: "${key}" is not an https URL`)
+  return url
+}
+
+function readOneOf<T extends string>(record: Record<string, unknown>, key: string, allowed: readonly T[]): T {
+  const value = record[key]
+  const match = allowed.find((option) => option === value)
+  if (match === undefined) throw new ApiError(0, `Unexpected response: "${key}" has an unknown value`)
+  return match
+}
+
 async function send(path: string, init?: RequestInit): Promise<{ response: Response; body: unknown }> {
   const response = await fetch(path, {
     ...init,
@@ -116,23 +150,18 @@ export interface Repo {
 }
 
 function parseRepo(value: unknown): Repo {
-  if (!isRecord(value) || typeof value.id !== 'number' || typeof value.isPrivate !== 'boolean') {
-    throw new ApiError(0, 'Unexpected repository in response')
-  }
-  const htmlUrl = readString(value, 'htmlUrl')
-  // Only ever link to https URLs, never javascript: or similar.
-  if (!htmlUrl.startsWith('https://')) throw new ApiError(0, 'Unexpected repository URL in response')
+  if (!isRecord(value)) throw new ApiError(0, 'Unexpected repository in response')
 
   return {
-    id: value.id,
+    id: readNumber(value, 'id'),
     owner: readString(value, 'owner'),
     name: readString(value, 'name'),
     fullName: readString(value, 'fullName'),
     description: readOptionalString(value, 'description'),
-    isPrivate: value.isPrivate,
+    isPrivate: readBoolean(value, 'isPrivate'),
     language: readOptionalString(value, 'language'),
     defaultBranch: readString(value, 'defaultBranch'),
-    htmlUrl,
+    htmlUrl: readHttpsUrl(value, 'htmlUrl'),
     pushedAt: readOptionalString(value, 'pushedAt'),
   }
 }
@@ -155,15 +184,9 @@ export interface RepoSyncResult {
   syncedAt: string
 }
 
-function readNumber(record: Record<string, unknown>, key: string): number {
-  const value = record[key]
-  if (typeof value !== 'number') throw new ApiError(0, `Unexpected response: "${key}" is not a number`)
-  return value
-}
-
 /** Starts tracking the repository and fetches its open pull requests now. 404 if the user cannot see it. */
 export async function syncRepo(owner: string, name: string): Promise<RepoSyncResult> {
-  const path = `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/sync`
+  const path = `${repoPath(owner, name)}/sync`
   const { response, body } = await send(path, { method: 'POST' })
   if (!response.ok) throw toApiError(path, response, body)
   if (!isRecord(body)) throw new ApiError(0, 'Unexpected sync response')
@@ -175,5 +198,156 @@ export async function syncRepo(owner: string, name: string): Promise<RepoSyncRes
     checksRefreshed: readNumber(body, 'checksRefreshed'),
     removed: readNumber(body, 'removed'),
     syncedAt: readString(body, 'syncedAt'),
+  }
+}
+
+function repoPath(owner: string, name: string): string {
+  return `/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`
+}
+
+// ---------- Tracked repos ----------
+
+export interface TrackedRepo {
+  /** PR Radar's id, not GitHub's. */
+  id: number
+  owner: string
+  name: string
+  fullName: string
+  isPrivate: boolean
+  htmlUrl: string
+  openPullRequests: number
+  /** Null until the first sync finishes. */
+  lastSyncedAt: string | null
+  /** Why the last sync failed; null after a successful sync. */
+  lastSyncError: string | null
+  lastSyncErrorAt: string | null
+}
+
+function parseTrackedRepo(value: unknown): TrackedRepo {
+  if (!isRecord(value)) throw new ApiError(0, 'Unexpected tracked repository in response')
+
+  return {
+    id: readNumber(value, 'id'),
+    owner: readString(value, 'owner'),
+    name: readString(value, 'name'),
+    fullName: readString(value, 'fullName'),
+    isPrivate: readBoolean(value, 'isPrivate'),
+    htmlUrl: readHttpsUrl(value, 'htmlUrl'),
+    openPullRequests: readNumber(value, 'openPullRequests'),
+    lastSyncedAt: readOptionalString(value, 'lastSyncedAt'),
+    lastSyncError: readOptionalString(value, 'lastSyncError'),
+    lastSyncErrorAt: readOptionalString(value, 'lastSyncErrorAt'),
+  }
+}
+
+/** Repositories the signed-in user tracks, with their sync state. Read from PR Radar's database only. */
+export async function getTrackedRepos(): Promise<TrackedRepo[]> {
+  const path = '/api/repos/tracked'
+  const { response, body } = await send(path)
+  if (!response.ok) throw toApiError(path, response, body)
+  if (!Array.isArray(body)) throw new ApiError(0, 'Unexpected tracked repositories response')
+  return body.map(parseTrackedRepo)
+}
+
+// ---------- Pull requests ----------
+
+export const RISK_LEVELS = ['Low', 'Medium', 'High'] as const
+export type RiskLevel = (typeof RISK_LEVELS)[number]
+
+export const SCORING_SIGNALS = ['Size', 'Staleness', 'RiskyFiles', 'ReviewState', 'CiStatus', 'TestCoverage'] as const
+export type ScoringSignal = (typeof SCORING_SIGNALS)[number]
+
+/** What one scoring signal added to a score, and why. */
+export interface SignalScore {
+  signal: ScoringSignal
+  points: number
+  maxPoints: number
+  reason: string
+}
+
+function parseSignal(value: unknown): SignalScore {
+  if (!isRecord(value)) throw new ApiError(0, 'Unexpected signal in response')
+
+  return {
+    signal: readOneOf(value, 'signal', SCORING_SIGNALS),
+    points: readNumber(value, 'points'),
+    maxPoints: readNumber(value, 'maxPoints'),
+    reason: readString(value, 'reason'),
+  }
+}
+
+/** One row of the ranked pull request list. */
+export interface PullRequestSummary {
+  /** PR Radar's id, used for the detail view. */
+  id: number
+  number: number
+  title: string
+  author: string
+  authorAvatarUrl: string | null
+  isDraft: boolean
+  htmlUrl: string
+  labels: string[]
+  requestedReviewers: string[]
+  createdAt: string
+  updatedAt: string
+  additions: number
+  deletions: number
+  changedFiles: number
+  /** 0 to 100. */
+  score: number
+  riskLevel: RiskLevel
+  signals: SignalScore[]
+}
+
+function parsePullRequestSummary(value: unknown): PullRequestSummary {
+  if (!isRecord(value) || !Array.isArray(value.signals)) {
+    throw new ApiError(0, 'Unexpected pull request in response')
+  }
+
+  return {
+    id: readNumber(value, 'id'),
+    number: readNumber(value, 'number'),
+    title: readString(value, 'title'),
+    author: readString(value, 'author'),
+    authorAvatarUrl: readOptionalString(value, 'authorAvatarUrl'),
+    isDraft: readBoolean(value, 'isDraft'),
+    htmlUrl: readHttpsUrl(value, 'htmlUrl'),
+    labels: readStringArray(value, 'labels'),
+    requestedReviewers: readStringArray(value, 'requestedReviewers'),
+    createdAt: readString(value, 'createdAt'),
+    updatedAt: readString(value, 'updatedAt'),
+    additions: readNumber(value, 'additions'),
+    deletions: readNumber(value, 'deletions'),
+    changedFiles: readNumber(value, 'changedFiles'),
+    score: readNumber(value, 'score'),
+    riskLevel: readOneOf(value, 'riskLevel', RISK_LEVELS),
+    signals: value.signals.map(parseSignal),
+  }
+}
+
+export interface RepoPullRequests {
+  repo: TrackedRepo
+  /** The moment staleness was measured from. */
+  scoredAt: string
+  /** Highest score first. */
+  pullRequests: PullRequestSummary[]
+}
+
+/**
+ * A tracked repository's open pull requests, scored with the user's settings, highest score first.
+ * Fails with a 404 ApiError when the user does not track the repository; syncRepo starts tracking it.
+ */
+export async function getRepoPullRequests(owner: string, name: string): Promise<RepoPullRequests> {
+  const path = `${repoPath(owner, name)}/pulls`
+  const { response, body } = await send(path)
+  if (!response.ok) throw toApiError(path, response, body)
+  if (!isRecord(body) || !Array.isArray(body.pullRequests)) {
+    throw new ApiError(0, 'Unexpected pull requests response')
+  }
+
+  return {
+    repo: parseTrackedRepo(body.repo),
+    scoredAt: readString(body, 'scoredAt'),
+    pullRequests: body.pullRequests.map(parsePullRequestSummary),
   }
 }

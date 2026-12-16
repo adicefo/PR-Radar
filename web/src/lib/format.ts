@@ -31,3 +31,8 @@ export function initials(nameOrLogin: string): string {
   const letters = parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : nameOrLogin.slice(0, 2)
   return letters.toUpperCase()
 }
+
+/** "1 pull request", "3 pull requests". */
+export function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
+  return `${count.toLocaleString()} ${count === 1 ? singular : pluralForm}`
+}
