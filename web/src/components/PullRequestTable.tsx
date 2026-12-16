@@ -1,4 +1,5 @@
-import { ExternalLink } from 'lucide-react'
+import { ChevronUp, ExternalLink } from 'lucide-react'
+import { useId, useState } from 'react'
 import { RiskBadge } from '@/components/RiskBadge'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -49,20 +50,19 @@ export function PullRequestTable({ pullRequests }: { pullRequests: PullRequestSu
 
 function PullRequestRow({ pr, rank }: { pr: PullRequestSummary; rank: number }) {
   const reasons = topSignals(pr.signals)
-  const shown = reasons.slice(0, TOP_REASONS)
-  const hidden = reasons.length - shown.length
   const opened = formatRelative(pr.createdAt)
   const updated = formatRelative(pr.updatedAt)
 
+  // Every cell is top-aligned, so expanding the reasons only makes the row taller downwards.
   return (
-    <TableRow className="align-top">
-      <TableCell className="pt-3 text-right text-muted-foreground tabular-nums">{rank}</TableCell>
+    <TableRow>
+      <TableCell className="pt-3 text-right align-top text-muted-foreground tabular-nums">{rank}</TableCell>
 
-      <TableCell className="pt-2.5">
+      <TableCell className="pt-2.5 align-top">
         <RiskBadge level={pr.riskLevel} score={pr.score} />
       </TableCell>
 
-      <TableCell className="min-w-64 whitespace-normal">
+      <TableCell className="min-w-64 align-top whitespace-normal">
         <div className="flex flex-col gap-1">
           <a
             href={pr.htmlUrl}
@@ -97,27 +97,15 @@ function PullRequestRow({ pr, rank }: { pr: PullRequestSummary; rank: number }) 
           </div>
 
           {/* The "Why" column is hidden on narrow screens, so show the biggest reason here instead. */}
-          {shown[0] && <p className="text-xs md:hidden">{shown[0].reason}</p>}
+          {reasons[0] && <p className="text-xs md:hidden">{reasons[0].reason}</p>}
         </div>
       </TableCell>
 
-      <TableCell className="hidden max-w-sm min-w-56 whitespace-normal md:table-cell">
-        {shown.length === 0 ? (
-          <span className="text-xs text-muted-foreground">Nothing flagged</span>
-        ) : (
-          <ul className="flex flex-col gap-1 text-xs">
-            {shown.map((signal) => (
-              <li key={signal.signal} className="flex gap-1.5">
-                <span className="shrink-0 font-medium text-muted-foreground tabular-nums">+{signal.points}</span>
-                <span>{signal.reason}</span>
-              </li>
-            ))}
-            {hidden > 0 && <li className="text-muted-foreground">and {plural(hidden, 'more reason')}</li>}
-          </ul>
-        )}
+      <TableCell className="hidden max-w-sm min-w-56 align-top whitespace-normal md:table-cell">
+        <SignalReasons reasons={reasons} />
       </TableCell>
 
-      <TableCell className="hidden pt-3 text-right text-xs sm:table-cell">
+      <TableCell className="hidden pt-3 text-right align-top text-xs sm:table-cell">
         <div className="tabular-nums">
           <span className="text-green-700 dark:text-green-400">+{pr.additions.toLocaleString()}</span>{' '}
           <span className="text-red-700 dark:text-red-400">−{pr.deletions.toLocaleString()}</span>
@@ -129,10 +117,64 @@ function PullRequestRow({ pr, rank }: { pr: PullRequestSummary; rank: number }) 
         <div className="text-muted-foreground">{plural(pr.changedFiles, 'file')}</div>
       </TableCell>
 
-      <TableCell className="hidden pt-3 text-right text-xs text-muted-foreground lg:table-cell">
+      <TableCell className="hidden pt-3 text-right align-top text-xs text-muted-foreground lg:table-cell">
         {updated && <span title={formatDateTime(pr.updatedAt)}>{updated}</span>}
       </TableCell>
     </TableRow>
+  )
+}
+
+/**
+ * The biggest reasons behind a score. Shows the top few; the rest open in place, which makes the row taller.
+ * Whether a row is expanded is view state only, so it lives here and not in the query cache.
+ */
+function SignalReasons({ reasons }: { reasons: SignalScore[] }) {
+  const [expanded, setExpanded] = useState(false)
+  const listId = useId()
+
+  if (reasons.length === 0) return <span className="text-xs text-muted-foreground">Nothing flagged</span>
+
+  const hidden = reasons.length - TOP_REASONS
+  const visible = expanded ? reasons : reasons.slice(0, TOP_REASONS)
+
+  return (
+    <div className="flex flex-col gap-1 text-xs">
+      <ul id={listId} className="flex flex-col gap-1">
+        {visible.map((signal) => (
+          <li key={signal.signal} className="flex gap-1.5">
+            <span className="shrink-0 font-medium text-muted-foreground tabular-nums">+{signal.points}</span>
+            <span>{signal.reason}</span>
+          </li>
+        ))}
+      </ul>
+
+      {hidden > 0 &&
+        (expanded ? (
+          <button
+            type="button"
+            onClick={() => setExpanded(false)}
+            aria-expanded
+            aria-controls={listId}
+            title="Show fewer reasons"
+            style={{ cursor: "pointer" }}
+            className="w-fit rounded-sm p-0.5 text-blue-600 hover:bg-blue-50 hover:text-blue-700 focus-visible:ring-2 focus-visible:ring-blue-500/50 focus-visible:outline-none dark:text-blue-400 dark:hover:bg-blue-950"
+          >
+            <ChevronUp className="size-4" aria-hidden />
+            <span className="sr-only">Show fewer reasons</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            aria-expanded={false}
+            aria-controls={listId}
+            style={{ cursor: "pointer" }}
+            className="w-fit rounded-sm text-left font-medium text-blue-600 underline-offset-2 hover:text-blue-700 hover:underline focus-visible:ring-2 focus-visible:ring-blue-500/50 focus-visible:outline-none dark:text-blue-400"
+          >
+            and {plural(hidden, 'more reason')}
+          </button>
+        ))}
+    </div>
   )
 }
 
