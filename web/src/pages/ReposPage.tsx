@@ -1,12 +1,13 @@
 import { CircleAlert, FolderGit2, Search, SearchX } from 'lucide-react'
-import { type ReactNode, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { EmptyState } from '@/components/EmptyState'
 import { RepoCard, RepoCardSkeleton } from '@/components/RepoCard'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { isApiError, type Repo } from '@/lib/api'
-import { useRepos } from '@/lib/queries'
+import { isApiError, type Repo, type TrackedRepo } from '@/lib/api'
+import { plural } from '@/lib/format'
+import { useRepos, useTrackedRepos } from '@/lib/queries'
 
 const SKELETON_COUNT = 6
 
@@ -20,9 +21,16 @@ function matches(repo: Repo, term: string): boolean {
 
 export function ReposPage() {
   const repos = useRepos()
-  // The search box is the only client state; the repo list itself stays in the query cache.
+  const trackedRepos = useTrackedRepos()
+  // The search box is the only client state; the repo lists themselves stay in the query cache.
   const [search, setSearch] = useState('')
   const term = search.trim().toLowerCase()
+
+  // GitHub names are case-insensitive, so match tracked repos to GitHub repos by lower-cased full name.
+  const trackedByName = useMemo(
+    () => new Map<string, TrackedRepo>((trackedRepos.data ?? []).map((repo) => [repo.fullName.toLowerCase(), repo])),
+    [trackedRepos.data],
+  )
 
   const visibleRepos = useMemo(
     () => (repos.data ?? []).filter((repo) => term === '' || matches(repo, term)),
@@ -36,7 +44,7 @@ export function ReposPage() {
           <h1 className="text-2xl font-semibold tracking-tight">Your repositories</h1>
           <p className="text-sm text-muted-foreground">
             {repos.isSuccess
-              ? `${repos.data.length} ${repos.data.length === 1 ? 'repository' : 'repositories'}, most recently updated first`
+              ? `${plural(repos.data.length, 'repository', 'repositories')}, most recently updated first`
               : 'Pick a repository to see its pull requests ranked by risk.'}
           </p>
         </div>
@@ -80,6 +88,24 @@ export function ReposPage() {
         </Alert>
       )}
 
+      {trackedRepos.isError && (
+        <Alert>
+          <CircleAlert aria-hidden />
+          <AlertTitle>Couldn't load which repositories you track</AlertTitle>
+          <AlertDescription className="flex flex-col items-start gap-3">
+            <span>Open a repository to see its pull requests anyway. {trackedRepos.error.message}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void trackedRepos.refetch()}
+              disabled={trackedRepos.isFetching}
+            >
+              {trackedRepos.isFetching ? 'Retrying…' : 'Try again'}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
       {repos.isSuccess && repos.data.length === 0 && (
         <EmptyState
           icon={<FolderGit2 className="size-6 text-muted-foreground" aria-hidden />}
@@ -105,34 +131,11 @@ export function ReposPage() {
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {visibleRepos.map((repo) => (
             <li key={repo.id}>
-              <RepoCard repo={repo} />
+              <RepoCard repo={repo} tracked={trackedByName.get(repo.fullName.toLowerCase())} />
             </li>
           ))}
         </ul>
       )}
     </div>
-  )
-}
-
-function EmptyState({
-  icon,
-  title,
-  description,
-  action,
-}: {
-  icon: ReactNode
-  title: string
-  description: string
-  action?: ReactNode
-}) {
-  return (
-    <Card>
-      <CardHeader className="justify-items-center py-8 text-center">
-        {icon}
-        <CardTitle>{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-        {action && <div className="mt-2">{action}</div>}
-      </CardHeader>
-    </Card>
   )
 }

@@ -167,7 +167,7 @@ npm install
 npm run dev
 ```
 
-Open **http://localhost:5173** and sign in with GitHub.
+Open **http://localhost:5173** and sign in with GitHub. Choose **Track and sync** on a repository, then **View pull requests** to see its open PRs ranked by risk, each with the reasons behind its score.
 
 The API refuses to start until `GitHub:ClientId` and `GitHub:ClientSecret` are set, and its error message says which one is missing.
 
