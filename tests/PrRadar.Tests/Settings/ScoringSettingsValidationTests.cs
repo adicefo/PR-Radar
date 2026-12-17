@@ -14,6 +14,15 @@ public sealed class ScoringSettingsValidationTests
     }
 
     [Fact]
+    public void The_default_settings_are_what_a_user_without_saved_settings_is_scored_with()
+    {
+        var options = ScoringSettingsService.ToOptions(ScoringSettingsService.DefaultSettings);
+
+        Assert.Equivalent(ScoringOptions.Default, options, strict: true);
+        Assert.Empty(options.Validate());
+    }
+
+    [Fact]
     public void Round_trips_the_defaults_through_the_dto()
     {
         var options = ScoringSettingsService.ToOptions(Defaults);

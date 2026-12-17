@@ -1,6 +1,20 @@
-import { ArrowLeft, CircleAlert, ExternalLink, GitPullRequest, Globe, Lock, Radar, RefreshCw, TriangleAlert } from 'lucide-react'
-import { Link, useParams } from 'react-router'
+import {
+  ArrowLeft,
+  CircleAlert,
+  ExternalLink,
+  GitPullRequest,
+  Globe,
+  Lock,
+  Radar,
+  RefreshCw,
+  SearchX,
+  TriangleAlert,
+} from 'lucide-react'
+import { lazy, Suspense, useMemo } from 'react'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { EmptyState } from '@/components/EmptyState'
+import { PullRequestDrawer } from '@/components/PullRequestDrawer'
+import { PullRequestFilterBar } from '@/components/PullRequestFilterBar'
 import { PullRequestTable, PullRequestTableSkeleton } from '@/components/PullRequestTable'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -8,7 +22,26 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { isApiError } from '@/lib/api'
 import { formatDateTime, formatRelative, plural } from '@/lib/format'
+import {
+  applyFilters,
+  NO_FILTERS,
+  readFilters,
+  readOpenPullRequest,
+  writeFilters,
+  writeOpenPullRequest,
+  type PullRequestFilters,
+} from '@/lib/pullRequestFilters'
 import { useRepoPullRequests, useSyncRepo } from '@/lib/queries'
+
+// The overview pulls in the charting library, so it loads in its own chunk after the list.
+const RiskOverview = lazy(() => import('@/components/RiskOverview').then((module) => ({ default: module.RiskOverview })))
+
+/** Set in history state when the drawer was opened from the list, so closing it can step back instead. */
+const DRAWER_STATE = 'prRadarDrawer'
+
+function openedFromList(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && DRAWER_STATE in state
+}
 
 /** Route: /repos/:owner/:name. Both params always exist when this route matches. */
 export function RepoPullRequestsPage() {
@@ -20,6 +53,27 @@ function RepoPullRequests({ owner, name }: { owner: string; name: string }) {
   const pulls = useRepoPullRequests(owner, name)
   const sync = useSyncRepo()
   const startSync = () => sync.mutate({ owner, name })
+
+  // Filters and the open drawer are view state kept in the URL, so a filtered view or a pull request can be linked.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const filters = useMemo(() => readFilters(searchParams), [searchParams])
+  const openId = readOpenPullRequest(searchParams)
+
+  // Typing in the search box must not add a history entry per keystroke.
+  const setFilters = (next: PullRequestFilters) =>
+    setSearchParams((params) => writeFilters(params, next), { replace: true })
+  // Opening adds a history entry, so the browser's Back button closes the drawer.
+  const openPullRequest = (id: number) =>
+    setSearchParams((params) => writeOpenPullRequest(params, id), { state: { [DRAWER_STATE]: true } })
+  const closePullRequest = () => {
+    if (openedFromList(location.state)) void navigate(-1)
+    else setSearchParams((params) => writeOpenPullRequest(params, null), { replace: true })
+  }
+
+  const allPullRequests = pulls.data?.pullRequests
+  const rows = useMemo(() => applyFilters(allPullRequests ?? [], filters), [allPullRequests, filters])
 
   const repo = pulls.data?.repo
   const notTracked = isApiError(pulls.error, 404)
@@ -169,10 +223,44 @@ function RepoPullRequests({ owner, name }: { owner: string; name: string }) {
       )}
 
       {pulls.isSuccess && pulls.data.pullRequests.length > 0 && (
-        <Card className="py-2">
-          <PullRequestTable pullRequests={pulls.data.pullRequests} />
-        </Card>
+        <>
+          <Suspense fallback={<Card className="h-64" aria-busy="true" aria-label="Loading overview" />}>
+            <RiskOverview
+              pullRequests={pulls.data.pullRequests}
+              activeSignal={filters.signal}
+              onSelectSignal={(signal) => setFilters({ ...filters, signal })}
+            />
+          </Suspense>
+
+          <div className="flex flex-col gap-3">
+            <PullRequestFilterBar
+              pullRequests={pulls.data.pullRequests}
+              filters={filters}
+              shown={rows.length}
+              onChange={setFilters}
+            />
+
+            {rows.length > 0 ? (
+              <Card className="py-2">
+                <PullRequestTable rows={rows} selectedId={openId} onOpen={openPullRequest} />
+              </Card>
+            ) : (
+              <EmptyState
+                icon={<SearchX className="size-6 text-muted-foreground" aria-hidden />}
+                title="No pull requests match these filters"
+                description="Try a different search, or include more risk levels."
+                action={
+                  <Button variant="outline" size="sm" onClick={() => setFilters(NO_FILTERS)}>
+                    Clear filters
+                  </Button>
+                }
+              />
+            )}
+          </div>
+        </>
       )}
+
+      <PullRequestDrawer id={openId} onClose={closePullRequest} />
     </div>
   )
 }

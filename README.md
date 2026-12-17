@@ -60,10 +60,10 @@ Scoring lives in a dedicated, dependency-free library (`PrRadar.Core`) as pure f
 |---|---|
 | **Sign in** | One-click "Sign in with GitHub". |
 | **Repo picker** | Searchable list of your repositories. Pin the ones you care about. |
-| **Dashboard** | Summary cards (open, high-risk, stale, average time to first review) above a ranked PR table with filters for author, label, risk level and "needs reviewer". |
-| **PR drawer** | Score breakdown, flagged files, review and commit timeline, and a link to GitHub. |
+| **Dashboard** | A risk split and a "what's driving risk" chart above a ranked PR table, with filters for text (title, author, number, label), risk level, flagging signal and drafts. Filters live in the URL, so a filtered view can be shared. |
+| **PR drawer** | Score breakdown per signal, changed files with risky ones flagged, review timeline, CI checks, and a link to GitHub. Opens from the table and can be linked with `?pr=<id>`. |
 | **Insights** | Charts for merged PRs per week, age distribution, largest PRs and reviewer load. |
-| **Settings** | Signal weights and risky-file patterns. |
+| **Settings** | Signal weights, risk thresholds, staleness and size limits, and the risky, test and source file patterns. |
 
 > 📸 Add screenshots here once the UI is running:
 > `docs/screenshots/dashboard.png`, `docs/screenshots/pr-drawer.png`
@@ -210,6 +210,7 @@ Scoring settings (signal weights, risk thresholds, days before a PR counts as st
 | `GET` | `/api/repos/{owner}/{name}/pulls` | Open PRs scored with your settings, highest score first, each with every signal's points and reason (`404` unless you track the repo) |
 | `GET` | `/api/pulls/{id}` | PR detail: state (open, closed or merged), score breakdown, flagged files, review timeline and checks (`404` unless you track its repo) |
 | `GET` / `PUT` | `/api/settings` | Read or replace your scoring settings (`PUT` returns `400` listing every invalid value) |
+| `GET` | `/api/settings/defaults` | The settings every user starts with, for "reset to defaults" |
 | `GET` | `/api/insights/{owner}/{name}` | Aggregated metrics for charts (planned) |
 
 Enum values (risk level, signal, review state, check outcome) are sent as names, for example `"High"`. Scores are worked out on every read, not stored, because staleness changes over time.
