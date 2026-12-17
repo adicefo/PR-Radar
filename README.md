@@ -12,7 +12,7 @@ PR Radar scores every open pull request for risk and staleness, then ranks them 
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-EF%20Core-003B57?logo=postgresql&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-[Features](#-features) · [How scoring works](#-how-scoring-works) · [Tech stack](#-tech-stack) · [Getting started](#-getting-started) · [API](#-api-overview) · [Roadmap](#-roadmap)
+[Features](#-features) · [How scoring works](#-how-scoring-works) · [Screenshots](#-screenshots) · [Tech stack](#-tech-stack) · [Getting started](#-getting-started) · [API](#-api-overview) · [Roadmap](#-roadmap)
 
 </div>
 
@@ -65,8 +65,33 @@ Scoring lives in a dedicated, dependency-free library (`PrRadar.Core`) as pure f
 | **Insights** | Charts for merged PRs per week, age distribution, largest PRs and reviewer load. |
 | **Settings** | Signal weights, risk thresholds, staleness and size limits, and the risky, test and source file patterns. |
 
-> 📸 Add screenshots here once the UI is running:
-> `docs/screenshots/dashboard.png`, `docs/screenshots/pr-drawer.png`
+## 📸 Screenshots
+
+The screenshots below use sample data (the `acme/payments-api` repository is made up).
+
+### Repo picker
+
+Your GitHub repositories, with the tracked ones showing their open pull request count.
+
+![Repo picker with tracked and untracked repositories](docs/screenshots/repo-picker.png)
+
+### Dashboard
+
+Risk split and "what's driving risk" chart above the ranked pull requests, each with the reasons behind its score.
+
+![Dashboard with risk overview, filters and ranked pull request table](docs/screenshots/dashboard.png)
+
+### PR drawer
+
+Score breakdown per signal, changed files with risky ones flagged, reviews and CI checks.
+
+![PR drawer showing the score breakdown, files, reviews and checks](docs/screenshots/pr-drawer.png)
+
+### Scoring settings
+
+Signal weights, risk thresholds, limits and file patterns, saved per user.
+
+![Scoring settings page](docs/screenshots/settings.png)
 
 ## 🧰 Tech stack
 
