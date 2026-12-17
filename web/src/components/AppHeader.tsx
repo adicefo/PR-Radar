@@ -1,5 +1,5 @@
-import { LogOut, Radar } from 'lucide-react'
-import { Link } from 'react-router'
+import { LogOut, Radar, SlidersHorizontal } from 'lucide-react'
+import { Link, NavLink } from 'react-router'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import type { CurrentUser } from '@/lib/api'
@@ -19,6 +19,13 @@ export function AppHeader({ user }: { user: CurrentUser }) {
         </Link>
 
         <div className="flex items-center gap-3">
+          <Button asChild variant="ghost" size="sm">
+            <NavLink to="/settings" className="aria-[current=page]:bg-muted">
+              <SlidersHorizontal aria-hidden />
+              <span className="hidden sm:inline">Scoring settings</span>
+              <span className="sr-only sm:hidden">Scoring settings</span>
+            </NavLink>
+          </Button>
           <div className="flex items-center gap-2">
             <Avatar className="size-7">
               {user.avatarUrl && <AvatarImage src={user.avatarUrl} alt="" />}

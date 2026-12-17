@@ -20,6 +20,9 @@ public sealed class ScoringSettingsService(
 
     public const int MaxPatternLength = 200;
 
+    /// <summary>The settings every user starts with, as <c>GET /api/settings/defaults</c> returns them.</summary>
+    public static ScoringSettingsDto DefaultSettings { get; } = ToDto(ScoringOptions.Default);
+
     /// <summary>The user's settings, or the defaults when they have none or the stored ones are no longer valid.</summary>
     public async Task<ScoringOptions> GetOptionsAsync(int userId, CancellationToken cancellationToken)
     {

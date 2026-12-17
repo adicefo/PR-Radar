@@ -21,6 +21,18 @@ const STYLES: Record<RiskLevel, { icon: LucideIcon; label: string; className: st
   },
 }
 
+const ICON_COLORS: Record<RiskLevel, string> = {
+  High: 'text-red-600 dark:text-red-400',
+  Medium: 'text-amber-600 dark:text-amber-400',
+  Low: 'text-green-600 dark:text-green-400',
+}
+
+/** The level's icon in its colour. Decorative: always put the level's name next to it. */
+export function RiskLevelIcon({ level, className }: { level: RiskLevel; className?: string }) {
+  const Icon = STYLES[level].icon
+  return <Icon className={cn('shrink-0', ICON_COLORS[level], className)} aria-hidden />
+}
+
 /** The score with its risk level, for example "High · 82". */
 export function RiskBadge({ level, score, className }: { level: RiskLevel; score: number; className?: string }) {
   const { icon: Icon, label, className: levelClassName } = STYLES[level]

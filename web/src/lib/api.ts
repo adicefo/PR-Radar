@@ -3,11 +3,14 @@
 
 export class ApiError extends Error {
   readonly status: number
+  /** Every problem a 400 ValidationProblem listed, for example each invalid setting. Empty otherwise. */
+  readonly details: string[]
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, details: string[] = []) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.details = details
   }
 }
 
@@ -59,6 +62,21 @@ function readHttpsUrl(record: Record<string, unknown>, key: string): string {
   return url
 }
 
+/**
+ * An optional link set by a third party (a CI provider's details URL). Anything but https becomes null rather than
+ * failing the whole response, because the link is a convenience and the rest of the data is still good.
+ */
+function readOptionalHttpsUrl(record: Record<string, unknown>, key: string): string | null {
+  const url = readOptionalString(record, key)
+  return url?.startsWith('https://') ? url : null
+}
+
+function readArray<T>(record: Record<string, unknown>, key: string, parse: (value: unknown) => T): T[] {
+  const value = record[key]
+  if (!Array.isArray(value)) throw new ApiError(0, `Unexpected response: "${key}" is not a list`)
+  return value.map(parse)
+}
+
 function readOneOf<T extends string>(record: Record<string, unknown>, key: string, allowed: readonly T[]): T {
   const value = record[key]
   const match = allowed.find((option) => option === value)
@@ -75,10 +93,22 @@ async function send(path: string, init?: RequestInit): Promise<{ response: Respo
   return { response, body }
 }
 
+/** Every message in a ValidationProblem's "errors" map, in order. */
+function readValidationErrors(body: unknown): string[] {
+  if (!isRecord(body) || !isRecord(body.errors)) return []
+  return Object.values(body.errors).flatMap((messages) =>
+    Array.isArray(messages) ? messages.filter((message): message is string => typeof message === 'string') : [],
+  )
+}
+
 /** Builds an error, preferring the ProblemDetails title the API sends (for example on 429). */
 function toApiError(path: string, response: Response, body: unknown): ApiError {
   const title = isRecord(body) && typeof body.title === 'string' ? body.title : null
-  return new ApiError(response.status, title ?? `Request to ${path} failed with ${response.status}`)
+  return new ApiError(
+    response.status,
+    title ?? `Request to ${path} failed with ${response.status}`,
+    readValidationErrors(body),
+  )
 }
 
 // ---------- Health ----------
@@ -350,4 +380,239 @@ export async function getRepoPullRequests(owner: string, name: string): Promise<
     scoredAt: readString(body, 'scoredAt'),
     pullRequests: body.pullRequests.map(parsePullRequestSummary),
   }
+}
+
+// ---------- Pull request detail ----------
+
+export const PULL_REQUEST_STATES = ['Open', 'Closed', 'Merged'] as const
+export type PullRequestState = (typeof PULL_REQUEST_STATES)[number]
+
+export const REVIEW_STATES = ['Commented', 'Approved', 'ChangesRequested', 'Dismissed'] as const
+export type ReviewState = (typeof REVIEW_STATES)[number]
+
+export const CHECK_OUTCOMES = ['Pending', 'Passed', 'Failed', 'Skipped'] as const
+export type CheckOutcome = (typeof CHECK_OUTCOMES)[number]
+
+export interface PullRequestFile {
+  path: string
+  previousPath: string | null
+  /** GitHub's file status: added, modified, removed, renamed, copied, changed or unchanged. */
+  status: string
+  additions: number
+  deletions: number
+  /** The path matches one of the user's risky-file patterns. */
+  isRisky: boolean
+}
+
+export interface PullRequestReview {
+  reviewer: string
+  state: ReviewState
+  submittedAt: string
+}
+
+export interface PullRequestCheck {
+  name: string
+  outcome: CheckOutcome
+  /** https only; null when the CI provider gave none or a non-https link. */
+  detailsUrl: string | null
+  completedAt: string | null
+}
+
+/** Everything the PR drawer shows. */
+export interface PullRequestDetail {
+  id: number
+  repoOwner: string
+  repoName: string
+  number: number
+  title: string
+  author: string
+  authorAvatarUrl: string | null
+  isDraft: boolean
+  /** Only open pull requests appear in the ranked list; a linked drawer can still show one that closed since. */
+  state: PullRequestState
+  closedAt: string | null
+  mergedAt: string | null
+  htmlUrl: string
+  baseBranch: string
+  headBranch: string
+  labels: string[]
+  requestedReviewers: string[]
+  createdAt: string
+  updatedAt: string
+  additions: number
+  deletions: number
+  changedFiles: number
+  score: number
+  riskLevel: RiskLevel
+  scoredAt: string
+  signals: SignalScore[]
+  flaggedFiles: string[]
+  files: PullRequestFile[]
+  /** Oldest first. */
+  reviews: PullRequestReview[]
+  checks: PullRequestCheck[]
+  /** Null for a pull request first seen after it closed. */
+  detailsSyncedAt: string | null
+  checksSyncedAt: string | null
+}
+
+function parseFile(value: unknown): PullRequestFile {
+  if (!isRecord(value)) throw new ApiError(0, 'Unexpected file in response')
+
+  return {
+    path: readString(value, 'path'),
+    previousPath: readOptionalString(value, 'previousPath'),
+    status: readString(value, 'status'),
+    additions: readNumber(value, 'additions'),
+    deletions: readNumber(value, 'deletions'),
+    isRisky: readBoolean(value, 'isRisky'),
+  }
+}
+
+function parseReview(value: unknown): PullRequestReview {
+  if (!isRecord(value)) throw new ApiError(0, 'Unexpected review in response')
+
+  return {
+    reviewer: readString(value, 'reviewer'),
+    state: readOneOf(value, 'state', REVIEW_STATES),
+    submittedAt: readString(value, 'submittedAt'),
+  }
+}
+
+function parseCheck(value: unknown): PullRequestCheck {
+  if (!isRecord(value)) throw new ApiError(0, 'Unexpected check in response')
+
+  return {
+    name: readString(value, 'name'),
+    outcome: readOneOf(value, 'outcome', CHECK_OUTCOMES),
+    detailsUrl: readOptionalHttpsUrl(value, 'detailsUrl'),
+    completedAt: readOptionalString(value, 'completedAt'),
+  }
+}
+
+function readStringValue(value: unknown): string {
+  if (typeof value !== 'string') throw new ApiError(0, 'Unexpected response: a list item is not a string')
+  return value
+}
+
+/** One pull request with its score breakdown. Fails with a 404 ApiError when it does not exist or the user can't see it. */
+export async function getPullRequest(id: number): Promise<PullRequestDetail> {
+  const path = `/api/pulls/${encodeURIComponent(id)}`
+  const { response, body } = await send(path)
+  if (!response.ok) throw toApiError(path, response, body)
+  if (!isRecord(body)) throw new ApiError(0, 'Unexpected pull request response')
+
+  return {
+    id: readNumber(body, 'id'),
+    repoOwner: readString(body, 'repoOwner'),
+    repoName: readString(body, 'repoName'),
+    number: readNumber(body, 'number'),
+    title: readString(body, 'title'),
+    author: readString(body, 'author'),
+    authorAvatarUrl: readOptionalString(body, 'authorAvatarUrl'),
+    isDraft: readBoolean(body, 'isDraft'),
+    state: readOneOf(body, 'state', PULL_REQUEST_STATES),
+    closedAt: readOptionalString(body, 'closedAt'),
+    mergedAt: readOptionalString(body, 'mergedAt'),
+    htmlUrl: readHttpsUrl(body, 'htmlUrl'),
+    baseBranch: readString(body, 'baseBranch'),
+    headBranch: readString(body, 'headBranch'),
+    labels: readStringArray(body, 'labels'),
+    requestedReviewers: readStringArray(body, 'requestedReviewers'),
+    createdAt: readString(body, 'createdAt'),
+    updatedAt: readString(body, 'updatedAt'),
+    additions: readNumber(body, 'additions'),
+    deletions: readNumber(body, 'deletions'),
+    changedFiles: readNumber(body, 'changedFiles'),
+    score: readNumber(body, 'score'),
+    riskLevel: readOneOf(body, 'riskLevel', RISK_LEVELS),
+    scoredAt: readString(body, 'scoredAt'),
+    signals: readArray(body, 'signals', parseSignal),
+    flaggedFiles: readArray(body, 'flaggedFiles', readStringValue),
+    files: readArray(body, 'files', parseFile),
+    reviews: readArray(body, 'reviews', parseReview),
+    checks: readArray(body, 'checks', parseCheck),
+    detailsSyncedAt: readOptionalString(body, 'detailsSyncedAt'),
+    checksSyncedAt: readOptionalString(body, 'checksSyncedAt'),
+  }
+}
+
+// ---------- Scoring settings ----------
+
+/** The most points each signal can add to a score, 0 to 100 each. */
+export type SignalWeights = Record<ScoringSignal, number>
+
+/** A user's scoring settings. GET returns the defaults until the user saves; PUT replaces them whole. */
+export interface ScoringSettings {
+  weights: SignalWeights
+  riskyFilePatterns: string[]
+  testFilePatterns: string[]
+  sourceFilePatterns: string[]
+  staleAfterDays: number
+  largeChangeLines: number
+  largeChangeFiles: number
+  mediumRiskThreshold: number
+  highRiskThreshold: number
+}
+
+// The API names weights in camelCase (riskyFiles); signals are sent as enum names (RiskyFiles).
+const WEIGHT_KEYS: Record<ScoringSignal, string> = {
+  Size: 'size',
+  Staleness: 'staleness',
+  RiskyFiles: 'riskyFiles',
+  ReviewState: 'reviewState',
+  CiStatus: 'ciStatus',
+  TestCoverage: 'testCoverage',
+}
+
+function parseSettings(value: unknown): ScoringSettings {
+  if (!isRecord(value) || !isRecord(value.weights)) throw new ApiError(0, 'Unexpected settings response')
+  const weightsRecord = value.weights
+
+  const weights = Object.fromEntries(
+    SCORING_SIGNALS.map((signal) => [signal, readNumber(weightsRecord, WEIGHT_KEYS[signal])]),
+  ) as SignalWeights
+
+  return {
+    weights,
+    riskyFilePatterns: readStringArray(value, 'riskyFilePatterns'),
+    testFilePatterns: readStringArray(value, 'testFilePatterns'),
+    sourceFilePatterns: readStringArray(value, 'sourceFilePatterns'),
+    staleAfterDays: readNumber(value, 'staleAfterDays'),
+    largeChangeLines: readNumber(value, 'largeChangeLines'),
+    largeChangeFiles: readNumber(value, 'largeChangeFiles'),
+    mediumRiskThreshold: readNumber(value, 'mediumRiskThreshold'),
+    highRiskThreshold: readNumber(value, 'highRiskThreshold'),
+  }
+}
+
+export async function getSettings(): Promise<ScoringSettings> {
+  const path = '/api/settings'
+  const { response, body } = await send(path)
+  if (!response.ok) throw toApiError(path, response, body)
+  return parseSettings(body)
+}
+
+/** The settings every user starts with. Restoring them is a normal saveSettings call. */
+export async function getDefaultSettings(): Promise<ScoringSettings> {
+  const path = '/api/settings/defaults'
+  const { response, body } = await send(path)
+  if (!response.ok) throw toApiError(path, response, body)
+  return parseSettings(body)
+}
+
+/**
+ * Replaces the user's scoring settings and returns them as saved. An invalid setting fails with a 400 ApiError whose
+ * details list every problem.
+ */
+export async function saveSettings(settings: ScoringSettings): Promise<ScoringSettings> {
+  const path = '/api/settings'
+  const weights = Object.fromEntries(SCORING_SIGNALS.map((signal) => [WEIGHT_KEYS[signal], settings.weights[signal]]))
+  const { response, body } = await send(path, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...settings, weights }),
+  })
+  if (!response.ok) throw toApiError(path, response, body)
+  return parseSettings(body)
 }

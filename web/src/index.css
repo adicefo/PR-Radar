@@ -21,6 +21,10 @@
     --color-chart-3: var(--chart-3);
     --color-chart-2: var(--chart-2);
     --color-chart-1: var(--chart-1);
+    --color-chart-1-track: var(--chart-1-track);
+    --color-risk-high: var(--risk-high);
+    --color-risk-medium: var(--risk-medium);
+    --color-risk-low: var(--risk-low);
     --color-ring: var(--ring);
     --color-input: var(--input);
     --color-border: var(--border);
@@ -67,11 +71,17 @@
     --border: oklch(0.922 0 0);
     --input: oklch(0.922 0 0);
     --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
+    /* Single-series data colour (blue) and its meter track, a lighter step of the same ramp. */
+    --chart-1: #257de0;
+    --chart-1-track: #cce3fd;
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
+    /* Risk status colours: always shown with an icon and text, never alone. */
+    --risk-high: #dc3c3d;
+    --risk-medium: #fbb315;
+    --risk-low: #0aac23;
     --radius: 0.625rem;
     --sidebar: oklch(0.985 0 0);
     --sidebar-foreground: oklch(0.145 0 0);
@@ -102,11 +112,15 @@
     --border: oklch(1 0 0 / 10%);
     --input: oklch(1 0 0 / 15%);
     --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
+    --chart-1: #338ced;
+    --chart-1-track: #0e3d7e;
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
+    --risk-high: #dc3c3d;
+    --risk-medium: #fbb315;
+    --risk-low: #0aac23;
     --sidebar: oklch(0.205 0 0);
     --sidebar-foreground: oklch(0.985 0 0);
     --sidebar-primary: oklch(0.488 0.243 264.376);

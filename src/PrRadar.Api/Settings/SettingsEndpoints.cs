@@ -17,6 +17,7 @@ public static class SettingsEndpoints
         var group = app.MapGroup("/api/settings").WithTags("Settings").RequireAuthorization();
 
         group.MapGet("", GetSettingsAsync);
+        group.MapGet("defaults", GetDefaults);
         group.MapPut("", SaveSettingsAsync);
 
         return app;
@@ -36,6 +37,12 @@ public static class SettingsEndpoints
         var options = await settings.GetOptionsAsync(userId, cancellationToken);
         return TypedResults.Ok(ScoringSettingsService.ToDto(options));
     }
+
+    /// <summary>
+    /// The settings a user starts with, so the settings page can offer "reset to defaults". Restoring them is a normal
+    /// <c>PUT /api/settings</c>.
+    /// </summary>
+    private static Ok<ScoringSettingsDto> GetDefaults() => TypedResults.Ok(ScoringSettingsService.DefaultSettings);
 
     /// <summary>Replaces the signed-in user's scoring settings. 400 with every problem when they are invalid.</summary>
     private static async Task<Results<Ok<ScoringSettingsDto>, ValidationProblem, UnauthorizedHttpResult>> SaveSettingsAsync(

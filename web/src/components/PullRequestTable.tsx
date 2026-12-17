@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { PullRequestSummary, SignalScore } from '@/lib/api'
 import { formatDateTime, formatRelative, initials, plural } from '@/lib/format'
+import type { RankedPullRequest } from '@/lib/pullRequestFilters'
 
 const TOP_REASONS = 2
 const MAX_LABELS = 3
@@ -34,28 +35,49 @@ function Columns() {
   )
 }
 
-/** Open pull requests in the order given (the API ranks them highest score first). */
-export function PullRequestTable({ pullRequests }: { pullRequests: PullRequestSummary[] }) {
+/**
+ * Open pull requests in the order given (the API ranks them highest score first). Each keeps its rank in the full
+ * list, so filtering never renumbers them. Selecting a title opens its details.
+ */
+export function PullRequestTable({
+  rows,
+  selectedId,
+  onOpen,
+}: {
+  rows: RankedPullRequest[]
+  selectedId: number | null
+  onOpen: (id: number) => void
+}) {
   return (
     <Table>
       <Columns />
       <TableBody>
-        {pullRequests.map((pr, index) => (
-          <PullRequestRow key={pr.id} pr={pr} rank={index + 1} />
+        {rows.map(({ pr, rank }) => (
+          <PullRequestRow key={pr.id} pr={pr} rank={rank} selected={pr.id === selectedId} onOpen={onOpen} />
         ))}
       </TableBody>
     </Table>
   )
 }
 
-function PullRequestRow({ pr, rank }: { pr: PullRequestSummary; rank: number }) {
+function PullRequestRow({
+  pr,
+  rank,
+  selected,
+  onOpen,
+}: {
+  pr: PullRequestSummary
+  rank: number
+  selected: boolean
+  onOpen: (id: number) => void
+}) {
   const reasons = topSignals(pr.signals)
   const opened = formatRelative(pr.createdAt)
   const updated = formatRelative(pr.updatedAt)
 
   // Every cell is top-aligned, so expanding the reasons only makes the row taller downwards.
   return (
-    <TableRow>
+    <TableRow data-state={selected ? 'selected' : undefined}>
       <TableCell className="pt-3 text-right align-top text-muted-foreground tabular-nums">{rank}</TableCell>
 
       <TableCell className="pt-2.5 align-top">
@@ -64,16 +86,27 @@ function PullRequestRow({ pr, rank }: { pr: PullRequestSummary; rank: number }) 
 
       <TableCell className="min-w-64 align-top whitespace-normal">
         <div className="flex flex-col gap-1">
-          <a
-            href={pr.htmlUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="group/link inline-flex items-baseline gap-1 font-medium hover:underline"
-          >
-            <span>{pr.title}</span>
-            <ExternalLink className="size-3 shrink-0 self-center text-muted-foreground opacity-0 group-hover/link:opacity-100" aria-hidden />
-            <span className="sr-only">(opens pull request #{pr.number} on GitHub in a new tab)</span>
-          </a>
+          <div className="flex items-baseline gap-1.5">
+            <button
+              type="button"
+              onClick={() => onOpen(pr.id)}
+              aria-haspopup="dialog"
+              className="cursor-pointer rounded-sm text-left font-medium underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              {pr.title}
+              <span className="sr-only">, show score details</span>
+            </button>
+            <a
+              href={pr.htmlUrl}
+              target="_blank"
+              rel="noreferrer"
+              title="Open on GitHub"
+              className="shrink-0 self-center rounded-sm p-0.5 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              <ExternalLink className="size-3" aria-hidden />
+              <span className="sr-only">Open pull request #{pr.number} on GitHub in a new tab</span>
+            </a>
+          </div>
 
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <span className="tabular-nums">#{pr.number}</span>
