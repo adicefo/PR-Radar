@@ -230,6 +230,15 @@ Enum values (risk level, signal, review state, check outcome) are sent as names,
 - [ ] AI-generated PR summaries
 - [ ] Docker Compose setup and one-click deploy
 
+## 🤖 Build with Claude Code
+
+The repository ships with Claude Code helpers in `.claude/`:
+
+| Component | Type | Purpose |
+|---|---|---|
+| `/add-signal` | Skill | Scaffolds a scoring signal with tests and registration |
+| `scoring-reviewer` | Subagent (read-only) | Independently checks Core changes against project rules |
+
 ## 🤝 Contributing
 
 Contributions are welcome.
