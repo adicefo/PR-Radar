@@ -91,6 +91,36 @@ public sealed class ScoringSettingsValidationTests
     }
 
     [Fact]
+    public void Weights_may_add_up_to_exactly_100_points()
+    {
+        var weights = new SignalWeightsDto { Size = 50, Staleness = 50, RiskyFiles = 0, ReviewState = 0, CiStatus = 0, TestCoverage = 0 };
+
+        Assert.Empty(ScoringSettingsService.Validate(Defaults with { Weights = weights }));
+    }
+
+    [Fact]
+    public void Weights_below_100_points_are_allowed()
+    {
+        Assert.Empty(ScoringSettingsService.Validate(Defaults with { Weights = Defaults.Weights with { Size = 19 } }));
+    }
+
+    [Fact]
+    public void Weights_adding_up_to_more_than_100_points_are_rejected()
+    {
+        Assert.Equal(
+            ["Weights must add up to at most 100 points (they add up to 101)."],
+            ScoringSettingsService.Validate(Defaults with { Weights = Defaults.Weights with { Size = 21 } }));
+    }
+
+    [Fact]
+    public void All_weights_at_zero_are_allowed()
+    {
+        var zero = new SignalWeightsDto { Size = 0, Staleness = 0, RiskyFiles = 0, ReviewState = 0, CiStatus = 0, TestCoverage = 0 };
+
+        Assert.Empty(ScoringSettingsService.Validate(Defaults with { Weights = zero }));
+    }
+
+    [Fact]
     public void A_null_pattern_inside_a_list_is_reported_as_blank()
     {
         Assert.Equal(

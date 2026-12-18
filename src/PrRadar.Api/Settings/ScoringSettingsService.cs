@@ -20,6 +20,9 @@ public sealed class ScoringSettingsService(
 
     public const int MaxPatternLength = 200;
 
+    /// <summary>Most points all signal weights may add up to, the same as the highest possible score.</summary>
+    public const int MaxWeightTotal = 100;
+
     /// <summary>The settings every user starts with, as <c>GET /api/settings/defaults</c> returns them.</summary>
     public static ScoringSettingsDto DefaultSettings { get; } = ToDto(ScoringOptions.Default);
 
@@ -91,7 +94,20 @@ public sealed class ScoringSettingsService(
             return errors;
         }
 
-        return ToOptions(settings).Validate();
+        var options = ToOptions(settings);
+        errors.AddRange(options.Validate());
+
+        // Checked here, on save, and not in ScoringOptions.Validate: settings saved before this rule existed stay
+        // valid for scoring (the scorer caps scores at 100) instead of silently falling back to the defaults.
+        var weights = options.Weights;
+        long[] all = [weights.Size, weights.Staleness, weights.RiskyFiles, weights.ReviewState, weights.CiStatus, weights.TestCoverage];
+        var total = all.Sum();
+        if (all.All(weight => weight is >= 0 and <= 100) && total > MaxWeightTotal)
+        {
+            errors.Add($"Weights must add up to at most {MaxWeightTotal} points (they add up to {total}).");
+        }
+
+        return errors;
     }
 
     public static ScoringOptions ToOptions(ScoringSettingsDto settings) => new()

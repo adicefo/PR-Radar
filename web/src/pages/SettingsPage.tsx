@@ -1,6 +1,7 @@
-import { ArrowLeft, CircleAlert, CircleCheck, RotateCcw } from 'lucide-react'
+import { ArrowLeft, CircleAlert, Minus, Plus, RotateCcw } from 'lucide-react'
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import { Notification } from '@/components/Notification'
 import { RiskLevelIcon } from '@/components/RiskBadge'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -15,8 +16,10 @@ import {
   fromForm,
   isDirty,
   MAX_PATTERNS_PER_LIST,
+  MAX_WEIGHT_TOTAL,
   parsePatterns,
   toForm,
+  weightTotal,
   type NumberField,
   type PatternField,
   type SettingsForm,
@@ -68,10 +71,25 @@ export function SettingsPage() {
           key={JSON.stringify(settings.data)}
           saved={settings.data}
           saving={save.isPending}
-          justSaved={save.isSuccess}
-          saveError={save.error}
           onSave={(next) => save.mutate(next)}
         />
+      )}
+
+      {save.isSuccess && (
+        <Notification title="Settings saved" autoDismissMs={5000} onDismiss={save.reset}>
+          Scores now use these settings.
+        </Notification>
+      )}
+      {save.isError && (
+        <Notification variant="error" title={save.error.message} onDismiss={save.reset}>
+          {isApiError(save.error) && save.error.details.length > 0 && (
+            <ul className="list-disc pl-4">
+              {save.error.details.map((detail) => (
+                <li key={detail}>{detail}</li>
+              ))}
+            </ul>
+          )}
+        </Notification>
       )}
     </div>
   )
@@ -80,14 +98,10 @@ export function SettingsPage() {
 function SettingsEditor({
   saved,
   saving,
-  justSaved,
-  saveError,
   onSave,
 }: {
   saved: ScoringSettings
   saving: boolean
-  justSaved: boolean
-  saveError: Error | null
   onSave: (settings: ScoringSettings) => void
 }) {
   const defaults = useDefaultSettings()
@@ -114,9 +128,10 @@ function SettingsEditor({
   const setPatterns = (field: PatternField, value: string) =>
     setForm({ ...form, patterns: { ...form.patterns, [field]: value } })
 
-  const weightTotal = result.ok
-    ? SCORING_SIGNALS.reduce((sum, signal) => sum + result.settings.weights[signal], 0)
-    : null
+  // Weights may add up to at most MAX_WEIGHT_TOTAL, so a weight can only grow by what the others leave free.
+  const total = weightTotal(form.weights)
+  const pointsLeft = total === null ? null : MAX_WEIGHT_TOTAL - total
+  const atLimit = pointsLeft !== null && pointsLeft <= 0
 
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-6">
@@ -134,21 +149,33 @@ function SettingsEditor({
               label={SIGNAL_LABELS[signal]}
               description={SIGNAL_DESCRIPTIONS[signal]}
               unit="points"
-              max={100}
+              max={weightMax(form.weights[signal], pointsLeft)}
               value={form.weights[signal]}
               error={showError(`weight.${signal}`, form.weights[signal] !== savedForm.weights[signal])}
               onChange={(value) => setWeight(signal, value)}
+              stepper={{
+                canIncrease: !atLimit && pointsLeft !== null && Number(form.weights[signal]) < 100,
+                increaseTitle: atLimit ? `Maximum threshold is ${MAX_WEIGHT_TOTAL} points` : undefined,
+                canDecrease: total !== null && Number(form.weights[signal]) > 0,
+              }}
             />
           ))}
-          <p className="border-t pt-3 text-sm text-muted-foreground" aria-live="polite">
-            {weightTotal === null
-              ? 'Fix the weights above to see the total.'
-              : weightTotal === 100
-                ? 'Weights add up to 100 points.'
-                : weightTotal > 100
-                  ? `Weights add up to ${weightTotal} points. Scores are capped at 100.`
-                  : `Weights add up to ${weightTotal} points, so no pull request can score more than ${weightTotal}.`}
-          </p>
+          <div className="border-t pt-3 text-sm" aria-live="polite">
+            {total === null ? (
+              <p className="text-muted-foreground">Fix the weights above to see the total.</p>
+            ) : atLimit ? (
+              <p className="flex items-center gap-1.5 font-medium text-destructive">
+                <CircleAlert className="size-4 shrink-0" aria-hidden />
+                {total > MAX_WEIGHT_TOTAL
+                  ? `Maximum threshold is ${MAX_WEIGHT_TOTAL} points. Weights add up to ${total}; remove ${total - MAX_WEIGHT_TOTAL} to save.`
+                  : `Maximum threshold is ${MAX_WEIGHT_TOTAL} points. Lower a weight to raise another.`}
+              </p>
+            ) : (
+              <p className="text-muted-foreground">
+                Weights add up to {total} of {MAX_WEIGHT_TOTAL} points, so no pull request can score more than {total}.
+              </p>
+            )}
+          </div>
         </CardContent>
       </Card>
 
@@ -250,31 +277,10 @@ function SettingsEditor({
 
       <div className="sticky bottom-0 -mx-4 flex flex-col gap-3 border-t bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
         <div aria-live="polite" className="empty:hidden">
-          {saveError && (
-            <Alert variant="destructive">
-              <CircleAlert aria-hidden />
-              <AlertTitle>{saveError.message}</AlertTitle>
-              {isApiError(saveError) && saveError.details.length > 0 && (
-                <AlertDescription>
-                  <ul className="list-disc pl-4">
-                    {saveError.details.map((detail) => (
-                      <li key={detail}>{detail}</li>
-                    ))}
-                  </ul>
-                </AlertDescription>
-              )}
-            </Alert>
-          )}
           {submitted && !result.ok && (
             <p className="flex items-center gap-1.5 text-sm text-destructive">
               <CircleAlert className="size-4" aria-hidden />
               Some settings need fixing before you can save. They are marked above.
-            </p>
-          )}
-          {justSaved && !dirty && !saveError && (
-            <p className="flex items-center gap-1.5 text-sm">
-              <CircleCheck className="size-4 text-green-600 dark:text-green-400" aria-hidden />
-              Saved. Scores now use these settings.
             </p>
           )}
         </div>
@@ -322,6 +328,16 @@ function SettingsEditor({
   )
 }
 
+/**
+ * The input's max, so its arrows and spinner stop where the total would pass the limit. Typing more is still possible,
+ * and then the form reports it. Without a valid total, only the per-weight limit applies.
+ */
+function weightMax(value: string, pointsLeft: number | null): number {
+  const current = Number(value)
+  if (pointsLeft === null || !Number.isInteger(current)) return 100
+  return Math.min(100, current + Math.max(0, pointsLeft))
+}
+
 function Code({ children }: { children: ReactNode }) {
   return <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">{children}</code>
 }
@@ -334,6 +350,7 @@ function NumberRow({
   value,
   error,
   onChange,
+  stepper,
 }: {
   label: string
   description?: string
@@ -342,6 +359,8 @@ function NumberRow({
   value: string
   error: string | undefined
   onChange: (value: string) => void
+  /** Adds − and + buttons that change the value by one. */
+  stepper?: { canIncrease: boolean; canDecrease: boolean; increaseTitle?: string }
 }) {
   const id = useId()
   const descriptionId = `${id}-description`
@@ -359,6 +378,18 @@ function NumberRow({
       </div>
       <div className="flex shrink-0 flex-col gap-1 sm:items-end">
         <div className="flex items-center gap-2">
+          {stepper && (
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              disabled={!stepper.canDecrease}
+              onClick={() => onChange(String(Number(value) - 1))}
+            >
+              <Minus aria-hidden />
+              <span className="sr-only">Decrease {label}</span>
+            </Button>
+          )}
           <Input
             id={id}
             type="number"
@@ -372,6 +403,21 @@ function NumberRow({
             aria-describedby={[description && descriptionId, error && errorId].filter(Boolean).join(' ') || undefined}
             onChange={(event) => onChange(event.target.value)}
           />
+          {stepper && (
+            // A disabled button gets no hover, so the wrapper carries the reason.
+            <span title={stepper.canIncrease ? undefined : stepper.increaseTitle}>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                disabled={!stepper.canIncrease}
+                onClick={() => onChange(String(Number(value) + 1))}
+              >
+                <Plus aria-hidden />
+                <span className="sr-only">Increase {label}</span>
+              </Button>
+            </span>
+          )}
           <span className="w-12 text-xs text-muted-foreground">{unit}</span>
         </div>
         {error && (
