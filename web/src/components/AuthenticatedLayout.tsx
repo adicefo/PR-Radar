@@ -1,4 +1,5 @@
 import { CircleAlert, Loader2 } from 'lucide-react'
+import { Suspense } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { AppHeader } from '@/components/AppHeader'
 import { FullPageStatus } from '@/components/FullPageStatus'
@@ -47,7 +48,15 @@ export function AuthenticatedLayout() {
     <div className="min-h-svh bg-muted/40">
       <AppHeader user={currentUser.data} />
       <main className="mx-auto max-w-6xl p-4 sm:p-6">
-        <Outlet />
+        <Suspense
+          fallback={
+            <p className="flex items-center justify-center gap-2 py-12 text-muted-foreground" aria-live="polite">
+              <Loader2 className="size-4 animate-spin" aria-hidden /> Loading…
+            </p>
+          }
+        >
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   )

@@ -30,6 +30,7 @@ export function SettingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
+      <title>Scoring settings · PR Radar</title>
       <div className="flex flex-col gap-3">
         <Button asChild variant="ghost" size="sm" className="-ml-2 w-fit text-muted-foreground">
           <Link to="/repos">

@@ -81,6 +81,7 @@ function RepoPullRequests({ owner, name }: { owner: string; name: string }) {
 
   return (
     <div className="flex flex-col gap-6">
+      <title>{`${repo?.fullName ?? `${owner}/${name}`} · PR Radar`}</title>
       <div className="flex flex-col gap-3">
         <Button asChild variant="ghost" size="sm" className="-ml-2 w-fit text-muted-foreground">
           <Link to="/repos">

@@ -1,0 +1,20 @@
+# Keep the build context small, and keep secrets and local settings out of the image.
+.git
+.github
+.vs
+.vscode
+.idea
+.claude
+**/bin
+**/obj
+**/node_modules
+web/dist
+tests
+docs
+
+# Secrets and machine-specific settings
+.env
+.env.*
+**/appsettings.Development.json
+**/*.user
+**/secrets.json

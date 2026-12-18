@@ -34,10 +34,10 @@ It reads your repository through the GitHub API, evaluates each open PR against 
 - **Staleness tracking**: highlights PRs waiting on review or inactive for too long.
 - **Review and CI status**: see review state and check results at a glance.
 - **PR detail drawer**: score breakdown, flagged files and a review timeline in one place.
-- **Insights page**: merge throughput, PR age distribution, largest PRs and reviewer load.
 - **Tunable weights**: adjust how much each signal matters from the settings page.
 - **GitHub sign-in**: works with your own repositories, including private ones you grant access to.
 - **Background sync**: PR data is cached locally and refreshed on a schedule, so the UI is fast and API limits stay low.
+- **One Docker image**: the API serves the built web app, and applies database migrations on startup.
 
 ## 🧮 How scoring works
 
@@ -62,7 +62,6 @@ Scoring lives in a dedicated, dependency-free library (`PrRadar.Core`) as pure f
 | **Repo picker** | Searchable list of your repositories. Pin the ones you care about. |
 | **Dashboard** | A risk split and a "what's driving risk" chart above a ranked PR table, with filters for text (title, author, number, label), risk level, flagging signal and drafts. Filters live in the URL, so a filtered view can be shared. |
 | **PR drawer** | Score breakdown per signal, changed files with risky ones flagged, review timeline, CI checks, and a link to GitHub. Opens from the table and can be linked with `?pr=<id>`. |
-| **Insights** | Charts for merged PRs per week, age distribution, largest PRs and reviewer load. |
 | **Settings** | Signal weights, risk thresholds, staleness and size limits, and the risky, test and source file patterns. |
 
 > 📸 Add screenshots here once the UI is running:
@@ -99,6 +98,8 @@ pr-radar/
 │       ├── pages/
 │       └── lib/
 ├── docs/
+├── Dockerfile              # One image: builds the web app, serves it from the API
+├── docker-compose.yml      # PostgreSQL, plus the whole app under the "app" profile
 ├── PrRadar.sln
 └── README.md
 ```
@@ -179,6 +180,24 @@ dotnet test
 
 Docker must be running: data and sync tests start a throwaway PostgreSQL 17 container with [Testcontainers](https://dotnet.testcontainers.org/). Scoring tests need nothing but .NET.
 
+For the frontend, run `npm run lint` and `npm run typecheck` from `web/`.
+
+### Run the whole app in Docker
+
+To try PR Radar without the .NET SDK or Node.js, build and run it as one container next to the database:
+
+1. Create a second GitHub OAuth App (or change the callback of your first one) with:
+   - **Homepage URL:** `http://localhost:8080`
+   - **Authorization callback URL:** `http://localhost:8080/api/auth/callback/github`
+2. Put its client ID and secret in `.env` as `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (next to `POSTGRES_PASSWORD`).
+3. Start it:
+
+   ```bash
+   docker compose --profile app up -d --build
+   ```
+
+Open **http://localhost:8080**. The API serves the web app from the same address and creates or updates the database schema on startup (`Database:MigrateOnStartup` is on in the image). Without `--profile app`, `docker compose up -d` still starts only the database.
+
 ## ⚙️ Configuration
 
 | Key | Description | Default |
@@ -193,6 +212,9 @@ Docker must be running: data and sync tests start a throwaway PostgreSQL 17 cont
 | `Sync:ManualSyncWindowSeconds` | Length of that window in seconds (1 to 3600) | `60` |
 | `Sync:ManualSyncLimitScope` | What the manual sync limit counts: `User` (all of a user's syncs) or `UserAndRepo` (each repo separately) | `User` |
 | `ConnectionStrings:PrRadar` | PostgreSQL connection string | none |
+| `Database:MigrateOnStartup` | Apply pending database migrations before the app starts | `false` (`true` in the Docker image) |
+
+In environment variables, replace `:` with `__`, for example `GitHub__ClientId` or `ConnectionStrings__PrRadar`.
 
 Scoring settings (signal weights, risk thresholds, days before a PR counts as stale, and the risky, test and source file patterns) are stored per user in the database and read and written through `/api/settings`. Until a user saves their own, the defaults apply (for example, stale after 7 days).
 
@@ -224,12 +246,14 @@ Enum values (risk level, signal, review state, check outcome) are sent as names,
 
 ## 🗺️ Roadmap
 
+- [x] Docker image and Compose setup
+- [ ] Deploy to a hosted environment
 - [ ] GitHub webhooks for instant updates
+- [ ] Insights page: merged PRs per week, age distribution, largest PRs and reviewer load
 - [ ] Slack and email digest of high-risk PRs
 - [ ] Multi-repo and organisation-wide view
 - [ ] Flaky-test detection from CI history
 - [ ] AI-generated PR summaries
-- [ ] Docker Compose setup and one-click deploy
 
 ## 🤝 Contributing
 
@@ -237,7 +261,7 @@ Contributions are welcome.
 
 1. Fork the repo and create a branch: `git checkout -b feature/my-change`
 2. Make your changes and add tests where it makes sense
-3. Run `dotnet test` and `npm run lint`
+3. Run `dotnet test`, and `npm run lint` and `npm run typecheck` in `web/`
 4. Open a pull request describing what and why
 
 ## 📄 License

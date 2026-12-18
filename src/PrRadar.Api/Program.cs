@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using PrRadar.Api.Auth;
+using PrRadar.Api.Database;
 using PrRadar.Api.Endpoints;
 using PrRadar.Api.GitHub;
 using PrRadar.Api.Pulls;
@@ -7,6 +8,7 @@ using PrRadar.Api.Repos;
 using PrRadar.Api.Settings;
 using PrRadar.Api.Sync;
 using PrRadar.Api.Users;
+using PrRadar.Api.Web;
 using PrRadar.Data;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -16,6 +18,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 builder.Services.AddPrRadarData(builder.Configuration);
+builder.Services.AddDatabaseStartup(builder.Configuration);
 builder.Services.AddGitHubApi();
 builder.Services.AddUserAccounts();
 builder.Services.AddGitHubAuthentication(builder.Configuration);
@@ -28,6 +31,7 @@ builder.Services.AddHealthChecks().AddDbContextCheck<PrRadarDbContext>("database
 var app = builder.Build();
 
 app.UseExceptionHandler();
+app.UseWebAppStaticFiles(); // the built React app, when present; before sign-in, which it does not need
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter(); // after sign-in, so limits are per user
@@ -37,5 +41,7 @@ app.MapAuthEndpoints();
 app.MapRepoEndpoints();
 app.MapPullRequestEndpoints();
 app.MapSettingsEndpoints();
+app.MapWebAppFallback();
 
-app.Run();
+await app.MigrateDatabaseIfEnabledAsync();
+await app.RunAsync();

@@ -20,15 +20,19 @@ public sealed class PostgresFixture : IAsyncLifetime
     /// <summary>Creates and migrates a new empty database, and returns its connection string.</summary>
     public async Task<string> CreateDatabaseAsync()
     {
-        var connectionString = new NpgsqlConnectionStringBuilder(container.GetConnectionString())
-        {
-            Database = $"test_{Guid.NewGuid():N}",
-        }.ConnectionString;
+        var connectionString = NewDatabaseConnectionString();
 
         await using var db = CreateContext(connectionString);
         await db.Database.MigrateAsync();
         return connectionString;
     }
+
+    /// <summary>A connection string for a database that does not exist yet. Migrating creates it.</summary>
+    public string NewDatabaseConnectionString() =>
+        new NpgsqlConnectionStringBuilder(container.GetConnectionString())
+        {
+            Database = $"test_{Guid.NewGuid():N}",
+        }.ConnectionString;
 
     public static PrRadarDbContext CreateContext(string connectionString) =>
         new(new DbContextOptionsBuilder<PrRadarDbContext>().UseNpgsql(connectionString).Options);
