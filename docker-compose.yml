@@ -1,4 +1,6 @@
-# Local development database only. The password comes from .env (not committed).
+# `docker compose up -d` starts only the database, for local development with `dotnet run` and `npm run dev`.
+# `docker compose --profile app up -d --build` also builds and runs the whole app on http://localhost:8080.
+# Passwords and GitHub OAuth settings come from .env (not committed; see .env.example).
 services:
   postgres:
     image: postgres:17
@@ -17,6 +19,23 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  app:
+    profiles: ["app"]
+    build: .
+    image: pr-radar
+    container_name: prradar-app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__PrRadar: Host=postgres;Port=5432;Database=prradar;Username=prradar;Password=${POSTGRES_PASSWORD}
+      # Not required here, so `docker compose up` for the database alone still works. The app refuses to start
+      # without them and says which one is missing.
+      GitHub__ClientId: ${GITHUB_CLIENT_ID:-}
+      GitHub__ClientSecret: ${GITHUB_CLIENT_SECRET:-}
+    ports:
+      - "8080:8080"
 
 volumes:
   prradar-pgdata:

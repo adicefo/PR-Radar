@@ -40,6 +40,9 @@ npm run dev
 npm run build
 npm run lint
 npm run typecheck
+
+# Whole app in one container on http://localhost:8080 (needs GITHUB_CLIENT_ID/SECRET in .env)
+docker compose --profile app up -d --build
 ```
 
 Run `dotnet test` and `npm run lint && npm run typecheck` before declaring a task done.
@@ -55,6 +58,8 @@ Run `dotnet test` and `npm run lint && npm run typecheck` before declaring a tas
 - Fetch from GitHub in the background sync service and cache in PostgreSQL. Request handlers read from the database and should not call GitHub on every request, except for the manual sync endpoint and `GET /api/repos` (the repo picker list, which is per user and cached in memory for 2 minutes).
 - All GitHub calls go through `IGitHubApi` (`src/PrRadar.Api/GitHub/`). Only `OctokitGitHubApi` references Octokit, and it converts Octokit errors to `GitHubUnauthorizedException`, `GitHubRateLimitException`, `GitHubNotFoundException` or `GitHubUnavailableException`. A 404 on a repository during sync means that user lost access: their `TrackedRepositoryUsers` link is removed.
 - Request handlers only return PR data for repositories the user is linked to in `TrackedRepositoryUsers`, and answer `404` otherwise (the same as for a missing id). Scores are computed when read, with the user's settings from `ScoringSettingsService`, never stored.
+- In the Docker image the API serves the built frontend from `wwwroot` (`Web/WebAppExtensions.cs`), so app and API share one origin. Unknown `/api/*` paths must stay `404`, never `index.html`. In development Vite serves the frontend and proxies `/api`.
+- Migrations run on startup only when `Database:MigrateOnStartup` is on (the Docker image sets it). Locally, use `dotnet ef database update`.
 - Get a user's GitHub token only through `IUserTokenStore`. Tokens are encrypted with Data Protection (`GitHubTokenProtector`); the keys are stored in the `DataProtectionKeys` table.
 
 ## C# conventions

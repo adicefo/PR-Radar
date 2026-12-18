@@ -5,6 +5,8 @@ import { SCORING_SIGNALS, type ScoringSettings, type ScoringSignal } from '@/lib
 
 export const MAX_PATTERNS_PER_LIST = 100
 export const MAX_PATTERN_LENGTH = 200
+/** Most points all weights may add up to, the same as the highest possible score. */
+export const MAX_WEIGHT_TOTAL = 100
 const MAX_INT = 2_147_483_647
 
 export const PATTERN_FIELDS = ['riskyFilePatterns', 'testFilePatterns', 'sourceFilePatterns'] as const
@@ -27,7 +29,9 @@ export interface SettingsForm {
 }
 
 /** Field name to message. Weights are keyed by signal, for example "weight.Size". */
-export type SettingsErrors = Partial<Record<`weight.${ScoringSignal}` | NumberField | PatternField, string>>
+export type SettingsErrors = Partial<
+  Record<`weight.${ScoringSignal}` | 'weightTotal' | NumberField | PatternField, string>
+>
 
 export function toForm(settings: ScoringSettings): SettingsForm {
   return {
@@ -43,6 +47,17 @@ export function parsePatterns(text: string): string[] {
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line !== '')
+}
+
+/** The sum of the weights, or null while any weight is not a whole number from 0 to 100. */
+export function weightTotal(weights: Record<ScoringSignal, string>): number | null {
+  let total = 0
+  for (const signal of SCORING_SIGNALS) {
+    const value = parseWholeNumber(weights[signal])
+    if (value === null || value > 100) return null
+    total += value
+  }
+  return total
 }
 
 function parseWholeNumber(text: string): number | null {
@@ -63,6 +78,11 @@ export function fromForm(
     const value = parseWholeNumber(form.weights[signal])
     if (value === null || value > 100) errors[`weight.${signal}`] = 'Enter a whole number from 0 to 100.'
     else weights[signal] = value
+  }
+
+  const total = weightTotal(form.weights)
+  if (total !== null && total > MAX_WEIGHT_TOTAL) {
+    errors.weightTotal = `Weights add up to ${total} points. Remove ${total - MAX_WEIGHT_TOTAL} to save.`
   }
 
   const numbers = {} as Record<NumberField, number>

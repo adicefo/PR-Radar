@@ -36,6 +36,7 @@ export function LoginPage() {
 
   return (
     <FullPageStatus>
+      <title>Sign in · PR Radar</title>
       <Card className="w-full max-w-sm">
         <CardHeader className="justify-items-center text-center">
           <div className="mb-2 flex size-12 items-center justify-center rounded-full bg-primary/10">
