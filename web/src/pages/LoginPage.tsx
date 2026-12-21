@@ -1,11 +1,12 @@
 import { CircleAlert, Loader2, LogIn, Radar } from 'lucide-react'
 import { Navigate, useLocation, useSearchParams } from 'react-router'
 import { FullPageStatus } from '@/components/FullPageStatus'
+import { ServiceUnavailable } from '@/components/ServiceUnavailable'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { loginUrl } from '@/lib/api'
-import { useCurrentUser } from '@/lib/queries'
+import { useCurrentUser, useHealth } from '@/lib/queries'
 
 const DEFAULT_DESTINATION = '/repos'
 
@@ -20,13 +21,15 @@ function readDestination(state: unknown): string {
 
 export function LoginPage() {
   const currentUser = useCurrentUser()
+  // Signed-out visitors get a 401 even when the database is down, so check it before offering sign-in.
+  const health = useHealth()
   const location = useLocation()
   const [searchParams] = useSearchParams()
   const destination = readDestination(location.state)
 
   if (currentUser.data) return <Navigate to={destination} replace />
 
-  if (currentUser.isPending) {
+  if (currentUser.isPending || health.isPending) {
     return (
       <FullPageStatus>
         <Loader2 className="size-5 animate-spin text-muted-foreground" aria-label="Loading" />
@@ -34,8 +37,18 @@ export function LoginPage() {
     )
   }
 
+  if (currentUser.isError || health.isError || health.data.status === 'Unhealthy') {
+    return (
+      <ServiceUnavailable
+        retrying={currentUser.isFetching || health.isFetching}
+        onRetry={() => void Promise.all([currentUser.refetch(), health.refetch()])}
+      />
+    )
+  }
+
   return (
     <FullPageStatus>
+      <title>Sign in · PR Radar</title>
       <Card className="w-full max-w-sm">
         <CardHeader className="justify-items-center text-center">
           <div className="mb-2 flex size-12 items-center justify-center rounded-full bg-primary/10">
@@ -53,13 +66,6 @@ export function LoginPage() {
               <CircleAlert aria-hidden />
               <AlertTitle>Sign-in didn't finish</AlertTitle>
               <AlertDescription>GitHub sign-in was cancelled or failed. Try again.</AlertDescription>
-            </Alert>
-          )}
-          {currentUser.isError && (
-            <Alert variant="destructive">
-              <CircleAlert aria-hidden />
-              <AlertTitle>Can't reach PR Radar</AlertTitle>
-              <AlertDescription>{currentUser.error.message}</AlertDescription>
             </Alert>
           )}
 
