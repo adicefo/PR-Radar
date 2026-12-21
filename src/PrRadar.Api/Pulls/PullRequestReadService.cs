@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using PrRadar.Api.Repos;
 using PrRadar.Api.Settings;
+using PrRadar.Core.Models;
 using PrRadar.Core.Scoring;
 using PrRadar.Data;
 using PrRadar.Data.Entities;
@@ -9,7 +10,7 @@ namespace PrRadar.Api.Pulls;
 
 /// <summary>
 /// Reads synced pull requests from the database and scores them with the signed-in user's settings. Never calls
-/// GitHub. A user only sees pull requests of repositories they are linked to in <c>TrackedRepositoryUsers</c>.
+/// GitHub. A user only sees the pull requests <see cref="PullRequestVisibility"/> allows.
 /// Scores are computed on every read, not stored, because staleness changes with time and settings with the user.
 /// </summary>
 public sealed class PullRequestReadService(
@@ -19,7 +20,7 @@ public sealed class PullRequestReadService(
     TimeProvider timeProvider)
 {
     /// <summary>
-    /// The repository's open pull requests, highest score first (ties: oldest first). Null when the user does not
+    /// The repository's open pull requests the user may see, highest score first (ties: oldest first). Null when the user does not
     /// track a repository with that owner and name.
     /// </summary>
     public async Task<RepoPullRequestsResponse?> ListForRepoAsync(
@@ -34,6 +35,7 @@ public sealed class PullRequestReadService(
         }
 
         var pullRequests = await WithDetails()
+            .Where(PullRequestVisibility.For(userId))
             .Where(p => p.TrackedRepositoryId == repo.Id && p.State == PullRequestState.Open)
             .ToListAsync(cancellationToken);
 
@@ -55,15 +57,16 @@ public sealed class PullRequestReadService(
     }
 
     /// <summary>
-    /// One pull request with its full score breakdown. Null when it does not exist or belongs to a repository the
-    /// user does not track; the two cases look the same, so ids cannot be probed. Closed and merged pull requests
+    /// One pull request with its full score breakdown. Null when it does not exist or the user may not see
+    /// it; the two cases look the same, so ids cannot be probed. Closed and merged pull requests
     /// are returned too (with their state), so a drawer opened just before a pull request closed still works.
     /// </summary>
     public async Task<PullRequestDetailResponse?> GetAsync(int userId, int id, CancellationToken cancellationToken)
     {
         var pr = await WithDetails()
             .Include(p => p.TrackedRepository)
-            .Where(p => p.Id == id && p.TrackedRepository.Users.Any(u => u.UserId == userId))
+            .Where(PullRequestVisibility.For(userId))
+            .Where(p => p.Id == id)
             .OrderBy(p => p.Id)
             .FirstOrDefaultAsync(cancellationToken);
         if (pr is null)
@@ -121,8 +124,9 @@ public sealed class PullRequestReadService(
                 .ToList(),
             pr.Checks
                 .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(c => new PullRequestCheckResponse(c.Name, c.Outcome, c.DetailsUrl, c.CompletedAt))
+                .Select(c => new PullRequestCheckResponse(c.Name, c.Outcome, c.DetailsUrl, c.CompletedAt, c.FailureReason))
                 .ToList(),
+            pr.UnresolvedThreads,
             pr.DetailsSyncedAt,
             pr.ChecksSyncedAt);
     }
@@ -152,7 +156,24 @@ public sealed class PullRequestReadService(
         pr.ChangedFiles,
         score.Score,
         score.Level,
-        ToSignals(score));
+        ToSignals(score),
+        FailedChecks(pr),
+        pr.UnresolvedThreads);
+
+    private static List<FailedCheckResponse> FailedChecks(PullRequest pr) =>
+        CheckRollup.WorstPerName(pr.Checks.Select(c => new CheckSnapshot(c.Name, c.Outcome)))
+            .Where(c => c.Outcome == CheckOutcome.Failed)
+            .Select(c =>
+            {
+                // Of two reports of the same check, prefer the one that says more.
+                var check = pr.Checks
+                    .Where(x => x.Name == c.Name && x.Outcome == CheckOutcome.Failed)
+                    .OrderByDescending(x => x.FailureReason?.Length ?? 0)
+                    .First();
+                return new FailedCheckResponse(check.Name, check.FailureReason, check.DetailsUrl);
+            })
+            .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     private static List<SignalResponse> ToSignals(ScoreResult score) =>
         score.Signals.Select(s => new SignalResponse(s.Signal, s.Points, s.MaxPoints, s.Reason)).ToList();

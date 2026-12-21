@@ -44,6 +44,11 @@ function readNumber(record: Record<string, unknown>, key: string): number {
   return value
 }
 
+function readOptionalNumber(record: Record<string, unknown>, key: string): number | null {
+  const value = record[key]
+  return value === null || value === undefined ? null : readNumber(record, key)
+}
+
 function readBoolean(record: Record<string, unknown>, key: string): boolean {
   const value = record[key]
   if (typeof value !== 'boolean') throw new ApiError(0, `Unexpected response: "${key}" is not a boolean`)
@@ -189,6 +194,10 @@ export interface Repo {
   defaultBranch: string
   htmlUrl: string
   pushedAt: string | null
+  /** The user owns it, collaborates on it or belongs to its organization. */
+  isMember: boolean
+  /** The user reviewed, or was asked to review, someone else's pull request in it. */
+  isReviewer: boolean
 }
 
 function parseRepo(value: unknown): Repo {
@@ -205,10 +214,12 @@ function parseRepo(value: unknown): Repo {
     defaultBranch: readString(value, 'defaultBranch'),
     htmlUrl: readHttpsUrl(value, 'htmlUrl'),
     pushedAt: readOptionalString(value, 'pushedAt'),
+    isMember: readBoolean(value, 'isMember'),
+    isReviewer: readBoolean(value, 'isReviewer'),
   }
 }
 
-/** Repositories the signed-in user can access, most recently pushed first. */
+/** Repositories the signed-in user belongs to or reviews in, most recently pushed first. */
 export async function getRepos(): Promise<Repo[]> {
   const path = '/api/repos'
   const { response, body } = await send(path)
@@ -263,6 +274,8 @@ export interface TrackedRepo {
   /** Why the last sync failed; null after a successful sync. */
   lastSyncError: string | null
   lastSyncErrorAt: string | null
+  /** The user only reviews here, so they see just the pull requests they review. */
+  reviewerOnly: boolean
 }
 
 function parseTrackedRepo(value: unknown): TrackedRepo {
@@ -279,6 +292,7 @@ function parseTrackedRepo(value: unknown): TrackedRepo {
     lastSyncedAt: readOptionalString(value, 'lastSyncedAt'),
     lastSyncError: readOptionalString(value, 'lastSyncError'),
     lastSyncErrorAt: readOptionalString(value, 'lastSyncErrorAt'),
+    reviewerOnly: readBoolean(value, 'reviewerOnly'),
   }
 }
 
@@ -296,7 +310,15 @@ export async function getTrackedRepos(): Promise<TrackedRepo[]> {
 export const RISK_LEVELS = ['Low', 'Medium', 'High'] as const
 export type RiskLevel = (typeof RISK_LEVELS)[number]
 
-export const SCORING_SIGNALS = ['Size', 'Staleness', 'RiskyFiles', 'ReviewState', 'CiStatus', 'TestCoverage'] as const
+export const SCORING_SIGNALS = [
+  'Size',
+  'Staleness',
+  'RiskyFiles',
+  'ReviewState',
+  'CiStatus',
+  'TestCoverage',
+  'UnresolvedComments',
+] as const
 export type ScoringSignal = (typeof SCORING_SIGNALS)[number]
 
 /** What one scoring signal added to a score, and why. */
@@ -315,6 +337,25 @@ function parseSignal(value: unknown): SignalScore {
     points: readNumber(value, 'points'),
     maxPoints: readNumber(value, 'maxPoints'),
     reason: readString(value, 'reason'),
+  }
+}
+
+/** A failed CI check, as the list shows it. */
+export interface FailedCheck {
+  name: string
+  /** Why it failed, in a few words. Null until the check has been synced again. */
+  reason: string | null
+  /** https only; null when the CI provider gave none or a non-https link. */
+  detailsUrl: string | null
+}
+
+function parseFailedCheck(value: unknown): FailedCheck {
+  if (!isRecord(value)) throw new ApiError(0, 'Unexpected failed check in response')
+
+  return {
+    name: readString(value, 'name'),
+    reason: readOptionalString(value, 'reason'),
+    detailsUrl: readOptionalHttpsUrl(value, 'detailsUrl'),
   }
 }
 
@@ -339,6 +380,10 @@ export interface PullRequestSummary {
   score: number
   riskLevel: RiskLevel
   signals: SignalScore[]
+  /** Once per check name. Listed whatever the CI weight is. */
+  failedChecks: FailedCheck[]
+  /** Unresolved review threads and open conversation comments; null when they have not been counted yet. */
+  unresolvedThreads: number | null
 }
 
 function parsePullRequestSummary(value: unknown): PullRequestSummary {
@@ -364,6 +409,8 @@ function parsePullRequestSummary(value: unknown): PullRequestSummary {
     score: readNumber(value, 'score'),
     riskLevel: readOneOf(value, 'riskLevel', RISK_LEVELS),
     signals: value.signals.map(parseSignal),
+    failedChecks: readArray(value, 'failedChecks', parseFailedCheck),
+    unresolvedThreads: readOptionalNumber(value, 'unresolvedThreads'),
   }
 }
 
@@ -428,6 +475,8 @@ export interface PullRequestCheck {
   /** https only; null when the CI provider gave none or a non-https link. */
   detailsUrl: string | null
   completedAt: string | null
+  /** Why it failed, in a few words. Null unless it failed. */
+  failureReason: string | null
 }
 
 /** Everything the PR drawer shows. */
@@ -463,6 +512,8 @@ export interface PullRequestDetail {
   /** Oldest first. */
   reviews: PullRequestReview[]
   checks: PullRequestCheck[]
+  /** Review threads not marked as resolved; null when they have not been counted yet. */
+  unresolvedThreads: number | null
   /** Null for a pull request first seen after it closed. */
   detailsSyncedAt: string | null
   checksSyncedAt: string | null
@@ -499,6 +550,7 @@ function parseCheck(value: unknown): PullRequestCheck {
     outcome: readOneOf(value, 'outcome', CHECK_OUTCOMES),
     detailsUrl: readOptionalHttpsUrl(value, 'detailsUrl'),
     completedAt: readOptionalString(value, 'completedAt'),
+    failureReason: readOptionalString(value, 'failureReason'),
   }
 }
 
@@ -544,6 +596,7 @@ export async function getPullRequest(id: number): Promise<PullRequestDetail> {
     files: readArray(body, 'files', parseFile),
     reviews: readArray(body, 'reviews', parseReview),
     checks: readArray(body, 'checks', parseCheck),
+    unresolvedThreads: readOptionalNumber(body, 'unresolvedThreads'),
     detailsSyncedAt: readOptionalString(body, 'detailsSyncedAt'),
     checksSyncedAt: readOptionalString(body, 'checksSyncedAt'),
   }
@@ -575,6 +628,7 @@ const WEIGHT_KEYS: Record<ScoringSignal, string> = {
   ReviewState: 'reviewState',
   CiStatus: 'ciStatus',
   TestCoverage: 'testCoverage',
+  UnresolvedComments: 'unresolvedComments',
 }
 
 function parseSettings(value: unknown): ScoringSettings {

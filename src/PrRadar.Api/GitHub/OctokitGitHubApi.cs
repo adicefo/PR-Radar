@@ -12,6 +12,8 @@ public sealed class OctokitGitHubApi : IGitHubApi, IDisposable
 {
     private static readonly ProductHeaderValue Product = new("PrRadar");
 
+    private static readonly Uri GraphQlEndpoint = new("graphql", UriKind.Relative);
+
     // The largest page GitHub allows, so a sync needs as few requests as possible. Octokit's GetAll* methods
     // follow the Link headers and fetch every page.
     private static readonly ApiOptions AllPages = new() { PageSize = 100 };
@@ -19,8 +21,16 @@ public sealed class OctokitGitHubApi : IGitHubApi, IDisposable
     // Pull request authors and reviewers can be deleted accounts, which GitHub returns without a user.
     private const string GhostLogin = "ghost";
 
-    private readonly IHttpClient httpClient = new HttpClientAdapter(HttpMessageHandlerFactory.CreateDefault);
+    private readonly IHttpClient httpClient;
     private readonly IJsonSerializer serializer = new SimpleJsonSerializer();
+
+    public OctokitGitHubApi()
+        : this(HttpMessageHandlerFactory.CreateDefault)
+    {
+    }
+
+    /// <summary>Tests pass a handler that answers without the network.</summary>
+    public OctokitGitHubApi(Func<HttpMessageHandler> createHandler) => httpClient = new HttpClientAdapter(createHandler);
 
     public Task<GitHubUser> GetCurrentUserAsync(string accessToken, CancellationToken cancellationToken) =>
         CallAsync(async () =>
@@ -166,7 +176,8 @@ public sealed class OctokitGitHubApi : IGitHubApi, IDisposable
                     r.Name,
                     GitHubStateMapper.ToCheckOutcome(r.Status.StringValue, r.Conclusion?.StringValue),
                     r.HtmlUrl ?? r.DetailsUrl,
-                    r.CompletedAt?.ToUniversalTime()))
+                    r.CompletedAt?.ToUniversalTime(),
+                    FailureReason(r)))
                 .ToList();
 
             checks.AddRange(combined.Statuses.Select(s =>
@@ -176,11 +187,37 @@ public sealed class OctokitGitHubApi : IGitHubApi, IDisposable
                     s.Context,
                     outcome,
                     s.TargetUrl,
-                    outcome == CheckOutcome.Pending ? null : s.UpdatedAt.ToUniversalTime());
+                    outcome == CheckOutcome.Pending ? null : s.UpdatedAt.ToUniversalTime(),
+                    outcome == CheckOutcome.Failed ? GitHubStateMapper.ToFailureReason(s.Description) : null);
             }));
 
             return checks;
         }, cancellationToken);
+
+    public Task<IReadOnlyDictionary<int, int>> GetUnresolvedThreadCountsAsync(
+        string accessToken,
+        string owner,
+        string name,
+        IReadOnlyCollection<int> numbers,
+        CancellationToken cancellationToken) =>
+        CallAsync(
+            () => GraphQl(accessToken).GetUnresolvedThreadCountsAsync(owner, name, numbers, cancellationToken),
+            cancellationToken);
+
+    public Task<IReadOnlyList<GitHubRepo>> GetReviewingRepositoriesAsync(
+        string accessToken,
+        CancellationToken cancellationToken) =>
+        CallAsync(() => GraphQl(accessToken).GetReviewingRepositoriesAsync(cancellationToken), cancellationToken);
+
+    public Task<IReadOnlyList<int>> GetOpenPullRequestsReviewedByAsync(
+        string accessToken,
+        string owner,
+        string name,
+        string login,
+        CancellationToken cancellationToken) =>
+        CallAsync(
+            () => GraphQl(accessToken).GetOpenPullRequestsReviewedByAsync(owner, name, login, cancellationToken),
+            cancellationToken);
 
     public void Dispose() => httpClient.Dispose();
 
@@ -202,6 +239,37 @@ public sealed class OctokitGitHubApi : IGitHubApi, IDisposable
         (p.Labels ?? []).Select(l => l.Name).ToList(),
         p.ClosedAt?.ToUniversalTime(),
         p.MergedAt?.ToUniversalTime());
+
+    private static string? FailureReason(CheckRun run)
+    {
+        var conclusion = run.Conclusion?.StringValue;
+        return GitHubStateMapper.ToCheckOutcome(run.Status.StringValue, conclusion) == CheckOutcome.Failed
+            ? GitHubStateMapper.ToFailureReason(conclusion, run.Output?.Title)
+            : null;
+    }
+
+    /// <summary>
+    /// Octokit has no GraphQL client, but its connection can post the query, which keeps its credentials, connection
+    /// pool and error handling. Octokit does not read the body; <see cref="GitHubGraphQlQueries"/> does.
+    /// </summary>
+    private GitHubGraphQlQueries GraphQl(string accessToken)
+    {
+        var connection = CreateClient(accessToken).Connection;
+        return new GitHubGraphQlQueries(async (requestJson, cancellationToken) =>
+        {
+            var response = await connection.Post<object>(
+                GraphQlEndpoint,
+                requestJson,
+                "application/json",
+                "application/json",
+                parameters: null,
+                cancellationToken);
+
+            return new GitHubGraphQlResponse(
+                response.HttpResponse.Body as string ?? string.Empty,
+                response.HttpResponse.ApiInfo?.RateLimit?.Reset);
+        });
+    }
 
     private GitHubClient CreateClient(string accessToken)
     {

@@ -22,4 +22,7 @@ public sealed record PullRequestSnapshot
     public IReadOnlyList<ReviewSnapshot> Reviews { get; init; } = [];
 
     public IReadOnlyList<CheckSnapshot> Checks { get; init; } = [];
+
+    /// <summary>Unresolved review threads and open conversation comments; null when not counted yet.</summary>
+    public int? UnresolvedThreads { get; init; }
 }

@@ -32,7 +32,8 @@ It reads your repository through the GitHub API, evaluates each open PR against 
 - **Explainable scores**: every score comes with reasons such as *"touches migrations"* or *"no reviewer assigned"*, not a black box.
 - **Risky file detection**: configurable glob patterns flag changes to migrations, auth, CI config, lockfiles and project files.
 - **Staleness tracking**: highlights PRs waiting on review or inactive for too long.
-- **Review and CI status**: see review state and check results at a glance.
+- **Review and CI status**: red **CI failed** chips name the failed check and why, and orange chips count unresolved comments, right in the PR list.
+- **Repositories you review in**: also lists repositories where you only review, and shows just the PRs you review there.
 - **PR detail drawer**: score breakdown, flagged files and a review timeline in one place.
 - **Tunable weights**: adjust how much each signal matters from the settings page.
 - **GitHub sign-in**: works with your own repositories, including private ones you grant access to.
@@ -51,6 +52,9 @@ Each PR receives a score from **0 to 100**. Every signal contributes points and 
 | **Review state** | Missing reviewers, requested changes | `No reviewer assigned` |
 | **CI status** | Failing or missing checks | `2 checks failing` |
 | **Test coverage hint** | Source changed without any test files changed | `No test files modified` |
+| **Unresolved comments** | Review threads not resolved, plus conversation comments not hidden (bots ignored) | `3 unresolved comments` |
+
+The default weights are Risky files 25, Size, Staleness, Review state and CI status 15 each, Unresolved comments 10, and Test coverage 5. If you saved your own settings before the unresolved comments signal existed, its weight starts at 0, so your scores stay the same until you raise it.
 
 Scoring lives in a dedicated, dependency-free library (`PrRadar.Core`) as pure functions, so it is easy to unit test and tweak.
 
@@ -59,7 +63,7 @@ Scoring lives in a dedicated, dependency-free library (`PrRadar.Core`) as pure f
 | Screen | Description |
 |---|---|
 | **Sign in** | One-click "Sign in with GitHub". |
-| **Repo picker** | Searchable list of your repositories. Pin the ones you care about. |
+| **Repo picker** | Searchable list of your repositories and the ones you review in, with an All / Mine / Reviewing filter. |
 | **Dashboard** | A risk split and a "what's driving risk" chart above a ranked PR table, with filters for text (title, author, number, label), risk level, flagging signal and drafts. Filters live in the URL, so a filtered view can be shared. |
 | **PR drawer** | Score breakdown per signal, changed files with risky ones flagged, review timeline, CI checks, and a link to GitHub. Opens from the table and can be linked with `?pr=<id>`. |
 | **Settings** | Signal weights, risk thresholds, staleness and size limits, and the risky, test and source file patterns. |
@@ -250,12 +254,12 @@ Scoring settings (signal weights, risk thresholds, days before a PR counts as st
 | `GET` | `/api/auth/login?returnUrl=/` | Starts GitHub sign-in (open it in the browser, not with fetch) |
 | `GET` | `/api/auth/me` | The signed-in user, or `401` |
 | `POST` | `/api/auth/logout` | Signs out |
-| `GET` | `/api/repos` | Repositories available to the signed-in user (from GitHub, cached for 2 minutes) |
+| `GET` | `/api/repos` | Repositories the signed-in user belongs to (`isMember`) or reviews in (`isReviewer`) (from GitHub, cached for 2 minutes) |
 | `GET` | `/api/repos/tracked` | Repositories you track, with open PR count and last sync time or error |
 | `POST` | `/api/repos/{owner}/{name}/sync` | Track the repository and refresh its PRs now (`404` if you can't see it; `429` with `Retry-After` while GitHub rate limits your token or you exceed the manual sync limit) |
 | `DELETE` | `/api/repos/{owner}/{name}/track` | Stop tracking; the repo's stored PRs are deleted once nobody tracks it (`404` if you don't track it) |
-| `GET` | `/api/repos/{owner}/{name}/pulls` | Open PRs scored with your settings, highest score first, each with every signal's points and reason (`404` unless you track the repo) |
-| `GET` | `/api/pulls/{id}` | PR detail: state (open, closed or merged), score breakdown, flagged files, review timeline and checks (`404` unless you track its repo) |
+| `GET` | `/api/repos/{owner}/{name}/pulls` | Open PRs scored with your settings, highest score first, each with every signal's points and reason, failed checks and unresolved comment count (`404` unless you track the repo). Where you are only a reviewer, just the PRs you review |
+| `GET` | `/api/pulls/{id}` | PR detail: state (open, closed or merged), score breakdown, flagged files, review timeline, checks and why they failed (`404` unless you can see it in the list above) |
 | `GET` / `PUT` | `/api/settings` | Read or replace your scoring settings (`PUT` returns `400` listing every invalid value) |
 | `GET` | `/api/settings/defaults` | The settings every user starts with, for "reset to defaults" |
 | `GET` | `/api/insights/{owner}/{name}` | Aggregated metrics for charts (planned) |
@@ -267,6 +271,8 @@ Enum values (risk level, signal, review state, check outcome) are sent as names,
 - PR Radar only reads metadata it needs (titles, authors, changed file paths, review and check status). It does not store source code.
 - Authenticated requests get roughly 5,000 GitHub API calls per hour. Local caching and scheduled sync keep usage far below that, and manual syncs are limited per user.
 - Closed and merged PRs are kept for `Sync:ClosedHistoryDays` (metadata only, as above) for the insights page, then deleted.
+- A failed check's reason is its short title or description only, never its logs. For comments, only the number still open is stored.
+- An organisation that restricts OAuth apps stays hidden until it approves PR Radar, including repositories you review in.
 - Tokens are stored server-side and never exposed to the browser.
 
 ## 🗺️ Roadmap

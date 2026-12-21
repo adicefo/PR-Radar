@@ -8,6 +8,7 @@ export const SIGNAL_LABELS: Record<ScoringSignal, string> = {
   ReviewState: 'Review state',
   CiStatus: 'CI status',
   TestCoverage: 'Test coverage',
+  UnresolvedComments: 'Unresolved comments',
 }
 
 /** What each signal looks at, for the settings page. */
@@ -18,4 +19,5 @@ export const SIGNAL_DESCRIPTIONS: Record<ScoringSignal, string> = {
   ReviewState: 'No reviewer, changes requested, or no approval yet. Drafts and approved pull requests get none.',
   CiStatus: 'Failing checks get full points, missing checks half, running checks a quarter.',
   TestCoverage: 'A hint: source files changed without any test file changing.',
+  UnresolvedComments: 'Unresolved review threads and conversation comments. One gives half the points, three or more give all of them.',
 }

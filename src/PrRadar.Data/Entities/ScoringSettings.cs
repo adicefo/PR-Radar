@@ -22,6 +22,8 @@ public sealed class ScoringSettings
 
     public int TestCoverageWeight { get; set; }
 
+    public int UnresolvedCommentsWeight { get; set; }
+
     public int StaleAfterDays { get; set; }
 
     public int LargeChangeLines { get; set; }

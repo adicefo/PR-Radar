@@ -6,7 +6,12 @@ namespace PrRadar.Tests.Scoring;
 
 public sealed class SizeSignalTests
 {
-    private static readonly ScoringOptions Options = new() { LargeChangeLines = 1000, LargeChangeFiles = 40 };
+    private static readonly ScoringOptions Options = new()
+    {
+        Weights = new SignalWeights { Size = 20 },
+        LargeChangeLines = 1000,
+        LargeChangeFiles = 40,
+    };
 
     [Fact]
     public void Scores_lines_changed_against_the_large_change_threshold()

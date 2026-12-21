@@ -16,10 +16,7 @@ public static class CiStatusSignal
             return Result(0.5, "No CI checks reported");
         }
 
-        var outcomes = checks
-            .GroupBy(c => c.Name, StringComparer.Ordinal)
-            .Select(g => new CheckSnapshot(g.Key, g.MaxBy(c => Severity(c.Outcome))!.Outcome))
-            .ToList();
+        var outcomes = CheckRollup.WorstPerName(checks);
 
         var failed = outcomes.Where(c => c.Outcome == CheckOutcome.Failed).Select(c => c.Name).ToList();
         if (failed.Count > 0)
@@ -47,12 +44,4 @@ public static class CiStatusSignal
         SignalResult Result(double fraction, string reason) =>
             SignalResult.FromFraction(ScoringSignal.CiStatus, fraction, weight, reason);
     }
-
-    private static int Severity(CheckOutcome outcome) => outcome switch
-    {
-        CheckOutcome.Failed => 3,
-        CheckOutcome.Pending => 2,
-        CheckOutcome.Passed => 1,
-        _ => 0,
-    };
 }

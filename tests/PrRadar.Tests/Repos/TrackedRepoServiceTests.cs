@@ -43,7 +43,7 @@ public sealed class TrackedRepoServiceTests(PostgresFixture postgres) : IAsyncLi
         Assert.Equal(["acme/api", "acme/web"], repos.Select(r => r.FullName));
         Assert.Equal(
             new TrackedRepoResponse(api.Id, "acme", "api", "acme/api", false, "https://github.com/acme/api", 2, Now,
-                "GitHub could not complete the request.", Now),
+                "GitHub could not complete the request.", Now, ReviewerOnly: false),
             repos[0]);
         Assert.Equal(1, repos[1].OpenPullRequests);
     }

@@ -14,4 +14,6 @@ public sealed record SignalWeightsDto
     public required int CiStatus { get; init; }
 
     public required int TestCoverage { get; init; }
+
+    public required int UnresolvedComments { get; init; }
 }

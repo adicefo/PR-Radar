@@ -13,6 +13,9 @@ public sealed class PullRequestCheck
 
     public CheckOutcome Outcome { get; set; }
 
+    /// <summary>Why it failed, in a few words, such as "Timed out". Null unless it failed. Never holds logs or code.</summary>
+    public string? FailureReason { get; set; }
+
     public string? DetailsUrl { get; set; }
 
     public DateTimeOffset? CompletedAt { get; set; }

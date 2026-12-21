@@ -17,6 +17,7 @@ public static class PullRequestSnapshotMapper
         RequestedReviewers = RequestedReviewers(pullRequest, repoOwner),
         Reviews = pullRequest.Reviews.Select(r => new ReviewSnapshot(r.ReviewerLogin, r.State, r.SubmittedAt)).ToList(),
         Checks = pullRequest.Checks.Select(c => new CheckSnapshot(c.Name, c.Outcome)).ToList(),
+        UnresolvedThreads = pullRequest.UnresolvedThreads,
     };
 
     /// <summary>

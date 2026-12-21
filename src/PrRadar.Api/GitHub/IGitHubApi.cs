@@ -50,4 +50,30 @@ public interface IGitHubApi
         long repositoryId,
         string commitSha,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// How many comments still need attention, by pull request number: review threads that are not resolved, plus
+    /// conversation comments that are not hidden and not from a bot. Pull requests GitHub cannot find are left out.
+    /// Batched, so it costs about one request per 50 pull requests.
+    /// </summary>
+    Task<IReadOnlyDictionary<int, int>> GetUnresolvedThreadCountsAsync(
+        string accessToken,
+        string owner,
+        string name,
+        IReadOnlyCollection<int> numbers,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Repositories with pull requests by others that the token's user reviewed or was asked to review, from the 100
+    /// most recently updated of each. Only repositories the user can see are returned.
+    /// </summary>
+    Task<IReadOnlyList<GitHubRepo>> GetReviewingRepositoriesAsync(string accessToken, CancellationToken cancellationToken);
+
+    /// <summary>Numbers of the repository's open pull requests that <paramref name="login"/> has reviewed.</summary>
+    Task<IReadOnlyList<int>> GetOpenPullRequestsReviewedByAsync(
+        string accessToken,
+        string owner,
+        string name,
+        string login,
+        CancellationToken cancellationToken);
 }

@@ -14,7 +14,8 @@ internal static class TestPullRequests
         IReadOnlyList<FileChange>? files = null,
         IReadOnlyList<string>? requestedReviewers = null,
         IReadOnlyList<ReviewSnapshot>? reviews = null,
-        IReadOnlyList<CheckSnapshot>? checks = null) =>
+        IReadOnlyList<CheckSnapshot>? checks = null,
+        int? unresolvedThreads = null) =>
         new()
         {
             Number = 42,
@@ -26,6 +27,7 @@ internal static class TestPullRequests
             RequestedReviewers = requestedReviewers ?? [],
             Reviews = reviews ?? [],
             Checks = checks ?? [],
+            UnresolvedThreads = unresolvedThreads,
         };
 
     public static FileChange File(string path, int additions = 1, int deletions = 0) => new(path, additions, deletions);

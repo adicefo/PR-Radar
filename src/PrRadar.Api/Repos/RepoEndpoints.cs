@@ -88,13 +88,13 @@ public static class RepoEndpoints
             return TypedResults.Unauthorized();
         }
 
-        if (await sync.TrackAndSyncAsync(userId, owner, name, cancellationToken) is not var (repo, result))
+        if (await sync.TrackAndSyncAsync(userId, owner, name, cancellationToken) is not var (fullName, result))
         {
             return TypedResults.NotFound();
         }
 
         return TypedResults.Ok(new RepoSyncResponse(
-            repo.FullName,
+            fullName,
             result.OpenPullRequests,
             result.DetailsRefreshed,
             result.ChecksRefreshed,

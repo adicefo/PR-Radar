@@ -11,5 +11,11 @@ public sealed class TrackedRepositoryUser
 
     public User User { get; set; } = null!;
 
+    /// <summary>
+    /// The user reviews here but does not own, collaborate on or belong to the repository. They only see the pull
+    /// requests they review.
+    /// </summary>
+    public bool ReviewerOnly { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 }

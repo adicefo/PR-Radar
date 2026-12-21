@@ -12,6 +12,7 @@ import {
   GitPullRequestClosed,
   type LucideIcon,
   MessageSquare,
+  MessageSquareWarning,
   SlidersHorizontal,
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
@@ -416,6 +417,12 @@ function FileList({
 function ReviewList({ pr }: { pr: PullRequestDetail }) {
   return (
     <Section title="Reviews">
+      {pr.unresolvedThreads !== null && pr.unresolvedThreads > 0 && (
+        <p className="flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300">
+          <MessageSquareWarning className="size-3.5 shrink-0" aria-hidden />
+          {plural(pr.unresolvedThreads, 'unresolved comment')}
+        </p>
+      )}
       {pr.requestedReviewers.length > 0 && (
         <p className="text-xs">
           <span className="text-muted-foreground">Waiting on </span>
@@ -467,7 +474,7 @@ function CheckList({ checks, checksSynced }: { checks: PullRequestCheck[]; check
       ) : (
         <ul className="flex flex-col gap-2 text-xs">
           {sortChecks(checks).map((check, index) => (
-            <li key={`${check.name}-${index}`} className="flex items-center gap-2">
+            <li key={`${check.name}-${index}`} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <StatusLabel style={CHECK_STYLES[check.outcome]} />
               {check.detailsUrl ? (
                 <a
@@ -486,6 +493,10 @@ function CheckList({ checks, checksSynced }: { checks: PullRequestCheck[]; check
                 <span className="ml-auto shrink-0 text-muted-foreground" title={formatDateTime(check.completedAt)}>
                   {formatRelative(check.completedAt)}
                 </span>
+              )}
+              {/* On its own line, under the check's name. "Failed" alone would repeat the label. */}
+              {check.failureReason && check.failureReason !== 'Failed' && (
+                <p className="basis-full pl-38 break-words text-muted-foreground">{check.failureReason}</p>
               )}
             </li>
           ))}

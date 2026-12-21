@@ -27,7 +27,8 @@ public sealed class PullRequestScorerTests
         var pr = Create(
             createdAt: Now.AddDays(-20),
             files: [File("src/Data/Migrations/0002_Big.cs", 1500, 300), File("src/Data/Data.csproj", 1, 1)],
-            checks: [Check("build", CheckOutcome.Failed)]);
+            checks: [Check("build", CheckOutcome.Failed)],
+            unresolvedThreads: 3);
 
         var result = PullRequestScorer.Score(pr, ScoringOptions.Default, Now);
 
@@ -70,7 +71,7 @@ public sealed class PullRequestScorerTests
     {
         var options = new ScoringOptions
         {
-            Weights = new SignalWeights { Size = 100, Staleness = 100, RiskyFiles = 100, ReviewState = 100, CiStatus = 100, TestCoverage = 100 },
+            Weights = new SignalWeights { Size = 100, Staleness = 100, RiskyFiles = 100, ReviewState = 100, CiStatus = 100, TestCoverage = 100, UnresolvedComments = 100 },
         };
         var pr = Create(files: [File("Migrations/0001_Init.cs", 5000, 0)]);
 

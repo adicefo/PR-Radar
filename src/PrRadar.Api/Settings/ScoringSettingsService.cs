@@ -100,7 +100,7 @@ public sealed class ScoringSettingsService(
         // Checked here, on save, and not in ScoringOptions.Validate: settings saved before this rule existed stay
         // valid for scoring (the scorer caps scores at 100) instead of silently falling back to the defaults.
         var weights = options.Weights;
-        long[] all = [weights.Size, weights.Staleness, weights.RiskyFiles, weights.ReviewState, weights.CiStatus, weights.TestCoverage];
+        long[] all = [weights.Size, weights.Staleness, weights.RiskyFiles, weights.ReviewState, weights.CiStatus, weights.TestCoverage, weights.UnresolvedComments];
         var total = all.Sum();
         if (all.All(weight => weight is >= 0 and <= 100) && total > MaxWeightTotal)
         {
@@ -120,6 +120,7 @@ public sealed class ScoringSettingsService(
             ReviewState = settings.Weights.ReviewState,
             CiStatus = settings.Weights.CiStatus,
             TestCoverage = settings.Weights.TestCoverage,
+            UnresolvedComments = settings.Weights.UnresolvedComments,
         },
         RiskyFilePatterns = Clean(settings.RiskyFilePatterns),
         TestFilePatterns = Clean(settings.TestFilePatterns),
@@ -141,6 +142,7 @@ public sealed class ScoringSettingsService(
             ReviewState = options.Weights.ReviewState,
             CiStatus = options.Weights.CiStatus,
             TestCoverage = options.Weights.TestCoverage,
+            UnresolvedComments = options.Weights.UnresolvedComments,
         },
         RiskyFilePatterns = options.RiskyFilePatterns,
         TestFilePatterns = options.TestFilePatterns,
@@ -167,6 +169,7 @@ public sealed class ScoringSettingsService(
         row.ReviewStateWeight = options.Weights.ReviewState;
         row.CiStatusWeight = options.Weights.CiStatus;
         row.TestCoverageWeight = options.Weights.TestCoverage;
+        row.UnresolvedCommentsWeight = options.Weights.UnresolvedComments;
         row.StaleAfterDays = options.StaleAfterDays;
         row.LargeChangeLines = options.LargeChangeLines;
         row.LargeChangeFiles = options.LargeChangeFiles;
@@ -190,6 +193,7 @@ public sealed class ScoringSettingsService(
             ReviewState = row.ReviewStateWeight,
             CiStatus = row.CiStatusWeight,
             TestCoverage = row.TestCoverageWeight,
+            UnresolvedComments = row.UnresolvedCommentsWeight,
         },
         RiskyFilePatterns = row.RiskyFilePatterns,
         TestFilePatterns = row.TestFilePatterns,

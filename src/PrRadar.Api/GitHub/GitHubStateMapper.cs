@@ -8,6 +8,8 @@ namespace PrRadar.Api.GitHub;
 /// </summary>
 public static class GitHubStateMapper
 {
+    public const int MaxFailureReasonLength = 200;
+
     /// <summary>Returns null for reviews that should be ignored, such as PENDING (not yet submitted).</summary>
     public static ReviewState? ToReviewState(string? state) => Normalize(state) switch
     {
@@ -43,6 +45,49 @@ public static class GitHubStateMapper
         "pending" => CheckOutcome.Pending,
         _ => CheckOutcome.Failed,
     };
+
+    /// <summary>
+    /// Why a check run failed, such as "Timed out" or "Failed: 3 tests failed". Only the short output title is used:
+    /// the summary, text and annotations can contain source code.
+    /// </summary>
+    public static string ToFailureReason(string? conclusion, string? outputTitle)
+    {
+        var result = Normalize(conclusion) switch
+        {
+            "timed_out" => "Timed out",
+            "cancelled" => "Cancelled",
+            "action_required" => "Action required",
+            "startup_failure" => "Failed to start",
+            _ => "Failed",
+        };
+
+        var title = ToSingleLine(outputTitle);
+        return Shorten(title.Length == 0 ? result : $"{result}: {title}");
+    }
+
+    /// <summary>Why a commit status failed: its own description, or just "Failed" when it has none.</summary>
+    public static string ToFailureReason(string? description)
+    {
+        var text = ToSingleLine(description);
+        return text.Length == 0 ? "Failed" : Shorten(text);
+    }
+
+    /// <summary>Collapses line breaks, control characters and repeated spaces.</summary>
+    private static string ToSingleLine(string? text) =>
+        string.Join(' ', new string((text ?? string.Empty).Select(c => char.IsControl(c) ? ' ' : c).ToArray())
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+    private static string Shorten(string text)
+    {
+        if (text.Length <= MaxFailureReasonLength)
+        {
+            return text;
+        }
+
+        // Never cut an emoji (a surrogate pair) in half: PostgreSQL rejects the broken character.
+        var end = MaxFailureReasonLength - 1;
+        return (char.IsHighSurrogate(text[end - 1]) ? text[..(end - 1)] : text[..end]) + "…";
+    }
 
     private static string Normalize(string? value) =>
         (value ?? string.Empty).Trim().Replace(' ', '_').ToLowerInvariant();

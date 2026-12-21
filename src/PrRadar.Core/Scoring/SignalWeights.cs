@@ -6,9 +6,9 @@ namespace PrRadar.Core.Scoring;
 /// </summary>
 public sealed record SignalWeights
 {
-    public int Size { get; init; } = 20;
+    public int Size { get; init; } = 15;
 
-    public int Staleness { get; init; } = 20;
+    public int Staleness { get; init; } = 15;
 
     public int RiskyFiles { get; init; } = 25;
 
@@ -18,6 +18,8 @@ public sealed record SignalWeights
 
     public int TestCoverage { get; init; } = 5;
 
+    public int UnresolvedComments { get; init; } = 10;
+
     public int For(ScoringSignal signal) => signal switch
     {
         ScoringSignal.Size => Size,
@@ -26,6 +28,7 @@ public sealed record SignalWeights
         ScoringSignal.ReviewState => ReviewState,
         ScoringSignal.CiStatus => CiStatus,
         ScoringSignal.TestCoverage => TestCoverage,
+        ScoringSignal.UnresolvedComments => UnresolvedComments,
         _ => throw new ArgumentOutOfRangeException(nameof(signal), signal, "Unknown scoring signal."),
     };
 }

@@ -93,7 +93,7 @@ public sealed class ScoringSettingsValidationTests
     [Fact]
     public void Weights_may_add_up_to_exactly_100_points()
     {
-        var weights = new SignalWeightsDto { Size = 50, Staleness = 50, RiskyFiles = 0, ReviewState = 0, CiStatus = 0, TestCoverage = 0 };
+        var weights = new SignalWeightsDto { Size = 50, Staleness = 50, RiskyFiles = 0, ReviewState = 0, CiStatus = 0, TestCoverage = 0, UnresolvedComments = 0 };
 
         Assert.Empty(ScoringSettingsService.Validate(Defaults with { Weights = weights }));
     }
@@ -101,7 +101,7 @@ public sealed class ScoringSettingsValidationTests
     [Fact]
     public void Weights_below_100_points_are_allowed()
     {
-        Assert.Empty(ScoringSettingsService.Validate(Defaults with { Weights = Defaults.Weights with { Size = 19 } }));
+        Assert.Empty(ScoringSettingsService.Validate(Defaults with { Weights = Defaults.Weights with { Size = 14 } }));
     }
 
     [Fact]
@@ -109,13 +109,13 @@ public sealed class ScoringSettingsValidationTests
     {
         Assert.Equal(
             ["Weights must add up to at most 100 points (they add up to 101)."],
-            ScoringSettingsService.Validate(Defaults with { Weights = Defaults.Weights with { Size = 21 } }));
+            ScoringSettingsService.Validate(Defaults with { Weights = Defaults.Weights with { UnresolvedComments = 11 } }));
     }
 
     [Fact]
     public void All_weights_at_zero_are_allowed()
     {
-        var zero = new SignalWeightsDto { Size = 0, Staleness = 0, RiskyFiles = 0, ReviewState = 0, CiStatus = 0, TestCoverage = 0 };
+        var zero = new SignalWeightsDto { Size = 0, Staleness = 0, RiskyFiles = 0, ReviewState = 0, CiStatus = 0, TestCoverage = 0, UnresolvedComments = 0 };
 
         Assert.Empty(ScoringSettingsService.Validate(Defaults with { Weights = zero }));
     }
