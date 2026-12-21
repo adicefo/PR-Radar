@@ -1,4 +1,4 @@
-import { ArrowLeft, CircleAlert, Minus, Plus, RotateCcw } from 'lucide-react'
+import { ArrowLeft, CircleAlert, CircleCheck, Minus, Plus, RotateCcw, TriangleAlert } from 'lucide-react'
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Notification } from '@/components/Notification'
@@ -25,6 +25,7 @@ import {
   type SettingsForm,
 } from '@/lib/settingsForm'
 import { SIGNAL_DESCRIPTIONS, SIGNAL_LABELS } from '@/lib/signals'
+import { cn } from '@/lib/utils'
 
 /** Route: /settings. The signed-in user's scoring weights, thresholds and file patterns. */
 export function SettingsPage() {
@@ -286,7 +287,7 @@ function SettingsEditor({
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <span className="mr-auto text-xs text-muted-foreground">{dirty ? 'Unsaved changes' : 'No changes'}</span>
+          <ChangeStatus dirty={dirty} />
           <Button
             type="button"
             variant="ghost"
@@ -325,6 +326,26 @@ function SettingsEditor({
         </div>
       </div>
     </form>
+  )
+}
+
+/** Whether the form differs from the saved settings. The icon and text say which, so colour is not the only cue. */
+function ChangeStatus({ dirty }: { dirty: boolean }) {
+  const Icon = dirty ? TriangleAlert : CircleCheck
+
+  return (
+    <span
+      role="status"
+      className={cn(
+        'mr-auto flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium',
+        dirty
+          ? 'border-amber-600/40 bg-amber-50 text-amber-800 dark:border-amber-400/40 dark:bg-amber-950 dark:text-amber-200'
+          : 'border-green-600/40 bg-green-50 text-green-800 dark:border-green-400/40 dark:bg-green-950 dark:text-green-200',
+      )}
+    >
+      <Icon className="size-4 shrink-0" aria-hidden />
+      {dirty ? 'Unsaved changes' : 'No changes'}
+    </span>
   )
 }
 

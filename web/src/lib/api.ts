@@ -14,6 +14,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Shown when the server fails without saying why, so users never see paths, status codes or exception text. */
+export const UNAVAILABLE_MESSAGE = 'PR Radar is temporarily unavailable. Please try again in a few minutes.'
+
 export function isApiError(error: unknown, status?: number): error is ApiError {
   return error instanceof ApiError && (status === undefined || error.status === status)
 }
@@ -85,10 +88,16 @@ function readOneOf<T extends string>(record: Record<string, unknown>, key: strin
 }
 
 async function send(path: string, init?: RequestInit): Promise<{ response: Response; body: unknown }> {
-  const response = await fetch(path, {
-    ...init,
-    headers: { Accept: 'application/json', ...init?.headers },
-  })
+  let response: Response
+  try {
+    response = await fetch(path, {
+      ...init,
+      headers: { Accept: 'application/json', ...init?.headers },
+    })
+  } catch {
+    // The server could not be reached at all.
+    throw new ApiError(0, UNAVAILABLE_MESSAGE)
+  }
   const body: unknown = response.status === 204 ? null : await response.json().catch(() => null)
   return { response, body }
 }
@@ -104,9 +113,12 @@ function readValidationErrors(body: unknown): string[] {
 /** Builds an error, preferring the ProblemDetails title the API sends (for example on 429). */
 function toApiError(path: string, response: Response, body: unknown): ApiError {
   const title = isRecord(body) && typeof body.title === 'string' ? body.title : null
+  // A server error's own title is kept only where the API wrote it on purpose: GitHub (502) and the database (503).
+  const fallback = response.status >= 500 ? UNAVAILABLE_MESSAGE : `Request to ${path} failed with ${response.status}`
+  const showTitle = response.status < 500 || response.status === 502 || response.status === 503
   return new ApiError(
     response.status,
-    title ?? `Request to ${path} failed with ${response.status}`,
+    (showTitle ? title : null) ?? fallback,
     readValidationErrors(body),
   )
 }

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router'
 import {
   getCurrentUser,
   getDefaultSettings,
+  getHealth,
   getPullRequest,
   getRepoPullRequests,
   getRepos,
@@ -17,6 +18,7 @@ import {
 // must not refetch the repo picker list, which calls GitHub.
 export const queryKeys = {
   currentUser: ['auth', 'me'] as const,
+  health: ['health'] as const,
   repos: ['repos'] as const,
   trackedRepos: ['tracked-repos'] as const,
   // GitHub owner and repo names are case-insensitive, so the key is too.
@@ -35,6 +37,15 @@ export function useCurrentUser() {
     queryKey: queryKeys.currentUser,
     queryFn: getCurrentUser,
     staleTime: 5 * 60_000,
+  })
+}
+
+/** Whether the API and its database answer. Always checked fresh. */
+export function useHealth() {
+  return useQuery({
+    queryKey: queryKeys.health,
+    queryFn: getHealth,
+    staleTime: 0,
   })
 }
 

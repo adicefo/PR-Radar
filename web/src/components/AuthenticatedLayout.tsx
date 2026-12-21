@@ -1,10 +1,9 @@
-import { CircleAlert, Loader2 } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { Suspense } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { AppHeader } from '@/components/AppHeader'
 import { FullPageStatus } from '@/components/FullPageStatus'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
+import { ServiceUnavailable } from '@/components/ServiceUnavailable'
 import { useCurrentUser } from '@/lib/queries'
 
 /** Wraps every signed-in page: checks the session, then shows the header and the page. */
@@ -23,20 +22,7 @@ export function AuthenticatedLayout() {
   }
 
   if (currentUser.isError) {
-    return (
-      <FullPageStatus>
-        <Alert variant="destructive" className="max-w-md">
-          <CircleAlert aria-hidden />
-          <AlertTitle>Can't reach PR Radar</AlertTitle>
-          <AlertDescription className="flex flex-col items-start gap-3">
-            <span>{currentUser.error.message}</span>
-            <Button variant="outline" size="sm" onClick={() => void currentUser.refetch()}>
-              Try again
-            </Button>
-          </AlertDescription>
-        </Alert>
-      </FullPageStatus>
-    )
+    return <ServiceUnavailable retrying={currentUser.isFetching} onRetry={() => void currentUser.refetch()} />
   }
 
   if (currentUser.data === null) {
