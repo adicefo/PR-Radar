@@ -69,12 +69,13 @@ public sealed class PullRequestSyncServiceTests : IAsyncLifetime
         gitHub.OpenPullRequests = [PullRequest(1, sha: "sha1", requestedReviewers: ["bob"], labels: ["db"])];
         gitHub.Files[1] = [File("src/Migrations/0002.cs", 120, 4), File("src/App.cs", 10, 6, previousPath: "src/Old.cs")];
         gitHub.Reviews[1] = [new GitHubReview(900, "carol", ReviewState.ChangesRequested, Now.AddHours(-2))];
-        gitHub.Checks["sha1"] = [new GitHubCheck("build", CheckOutcome.Failed, "https://ci/1", Now.AddHours(-1))];
+        gitHub.Checks["sha1"] = [new GitHubCheck("build", CheckOutcome.Failed, "https://ci/1", Now.AddHours(-1), "Timed out")];
+        gitHub.UnresolvedThreads[1] = 2;
 
         var outcome = await CreateService().TrackAndSyncAsync(alice, "ACME", "Api", CancellationToken.None);
 
         Assert.NotNull(outcome);
-        Assert.Equal("acme/api", outcome.Value.Repo.FullName);
+        Assert.Equal("acme/api", outcome.Value.FullName);
         Assert.Equal(new RepoSyncResult(1, 1, 1, 0, Now), outcome.Value.Result);
 
         await using var db = Db();
@@ -94,7 +95,8 @@ public sealed class PullRequestSyncServiceTests : IAsyncLifetime
         var review = Assert.Single(pr.Reviews);
         Assert.Equal(("carol", ReviewState.ChangesRequested), (review.ReviewerLogin, review.State));
         var check = Assert.Single(pr.Checks);
-        Assert.Equal(("build", CheckOutcome.Failed), (check.Name, check.Outcome));
+        Assert.Equal(("build", CheckOutcome.Failed, "Timed out"), (check.Name, check.Outcome, check.FailureReason));
+        Assert.Equal(2, pr.UnresolvedThreads);
         Assert.Equal(Now, pr.DetailsSyncedAt);
         Assert.Equal(Now, pr.ChecksSyncedAt);
     }
@@ -110,7 +112,7 @@ public sealed class PullRequestSyncServiceTests : IAsyncLifetime
 
         var outcome = await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
 
-        Assert.Equal(["pulls", "closed"], gitHub.Calls);
+        Assert.Equal(["pulls", "threads", "closed"], gitHub.Calls);
         Assert.Equal((1, 0, 0), (outcome!.Value.Result.OpenPullRequests, outcome.Value.Result.DetailsRefreshed, outcome.Value.Result.ChecksRefreshed));
     }
 
@@ -131,7 +133,7 @@ public sealed class PullRequestSyncServiceTests : IAsyncLifetime
 
         await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
 
-        Assert.Equal(["pulls", "reviews:1", "closed"], gitHub.Calls);
+        Assert.Equal(["pulls", "reviews:1", "threads", "closed"], gitHub.Calls);
         await using var db = Db();
         var pr = await PullRequestsWithDetails(db).SingleAsync();
         Assert.Equal("Renamed", pr.Title);
@@ -153,7 +155,7 @@ public sealed class PullRequestSyncServiceTests : IAsyncLifetime
 
         await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
 
-        Assert.Equal(["pulls", "files:1", "reviews:1", "checks:sha2", "closed"], gitHub.Calls);
+        Assert.Equal(["pulls", "files:1", "reviews:1", "checks:sha2", "threads", "closed"], gitHub.Calls);
         await using var db = Db();
         var pr = await PullRequestsWithDetails(db).SingleAsync();
         Assert.Equal(["c.cs"], pr.Files.Select(f => f.Path));
@@ -193,7 +195,7 @@ public sealed class PullRequestSyncServiceTests : IAsyncLifetime
         gitHub.Calls.Clear();
         await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
 
-        Assert.Equal(["pulls", "checks:sha1", "closed"], gitHub.Calls);
+        Assert.Equal(["pulls", "checks:sha1", "threads", "closed"], gitHub.Calls);
         await using var db = Db();
         Assert.Equal(CheckOutcome.Passed, (await PullRequestsWithDetails(db).SingleAsync()).Checks.Single().Outcome);
     }
@@ -212,13 +214,13 @@ public sealed class PullRequestSyncServiceTests : IAsyncLifetime
         time.Now = Now + PullRequestSyncService.IdleChecksRecheckInterval - TimeSpan.FromMinutes(1);
         gitHub.Calls.Clear();
         await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
-        Assert.Equal(["pulls", "closed"], gitHub.Calls);
+        Assert.Equal(["pulls", "threads", "closed"], gitHub.Calls);
 
         // ...and look again once it has passed, in case they were re-run.
         time.Now = Now + PullRequestSyncService.IdleChecksRecheckInterval;
         gitHub.Calls.Clear();
         await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
-        Assert.Equal(["pulls", "checks:sha1", "closed"], gitHub.Calls);
+        Assert.Equal(["pulls", "checks:sha1", "threads", "closed"], gitHub.Calls);
     }
 
     [Fact]
@@ -230,12 +232,12 @@ public sealed class PullRequestSyncServiceTests : IAsyncLifetime
 
         gitHub.Calls.Clear();
         await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
-        Assert.Equal(["pulls", "checks:sha1", "closed"], gitHub.Calls);
+        Assert.Equal(["pulls", "checks:sha1", "threads", "closed"], gitHub.Calls);
 
         time.Now = Now.AddDays(1);
         gitHub.Calls.Clear();
         await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
-        Assert.Equal(["pulls", "closed"], gitHub.Calls);
+        Assert.Equal(["pulls", "threads", "closed"], gitHub.Calls);
     }
 
     [Fact]
@@ -348,7 +350,7 @@ public sealed class PullRequestSyncServiceTests : IAsyncLifetime
         gitHub.Calls.Clear();
         await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
 
-        Assert.Equal(["pulls", "files:4", "reviews:4", "checks:sha4", "closed"], gitHub.Calls);
+        Assert.Equal(["pulls", "files:4", "reviews:4", "checks:sha4", "threads", "closed"], gitHub.Calls);
         await using var db = Db();
         var pr = await PullRequestsWithDetails(db).SingleAsync();
         Assert.Equal((PullRequestState.Open, (DateTimeOffset?)null), (pr.State, pr.ClosedAt));
@@ -581,11 +583,152 @@ public sealed class PullRequestSyncServiceTests : IAsyncLifetime
         Assert.Empty(gitHub.Calls);
     }
 
+    [Fact]
+    public async Task Updates_unresolved_threads_even_when_the_pull_request_did_not_change()
+    {
+        var alice = await AddUserAsync("alice", token: "token-alice");
+        gitHub.OpenPullRequests = [PullRequest(1, sha: "sha1")];
+        gitHub.UnresolvedThreads[1] = 3;
+        await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+
+        gitHub.UnresolvedThreads[1] = 0;
+        await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+
+        await using var db = Db();
+        Assert.Equal(0, (await db.PullRequests.SingleAsync()).UnresolvedThreads);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Keeps_the_thread_counts_and_finishes_when_only_counting_them_fails(bool notFound)
+    {
+        var alice = await AddUserAsync("alice", token: "token-alice");
+        gitHub.OpenPullRequests = [PullRequest(1, sha: "sha1")];
+        gitHub.UnresolvedThreads[1] = 3;
+        await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+
+        gitHub.FailWith["threads"] = notFound
+            ? new GitHubNotFoundException()
+            : new GitHubUnavailableException(new HttpRequestException("boom"));
+        time.Now = Now.AddMinutes(15);
+        await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+
+        await using var db = Db();
+        Assert.Equal(3, (await db.PullRequests.SingleAsync()).UnresolvedThreads);
+        Assert.True(await db.TrackedRepositoryUsers.AnyAsync()); // a 404 here is not lost access
+        var tracked = await db.TrackedRepositories.SingleAsync();
+        Assert.Equal(Now.AddMinutes(15), tracked.LastSyncedAt);
+        Assert.Null(tracked.LastSyncError);
+    }
+
+    [Fact]
+    public async Task A_reviewer_only_repository_stores_just_the_pull_requests_they_review()
+    {
+        var alice = await AddReviewerAsync("Alice");
+        gitHub.OpenPullRequests =
+        [
+            PullRequest(1, sha: "sha1", requestedReviewers: ["alice"]),
+            PullRequest(2, sha: "sha2"),
+            PullRequest(3, sha: "sha3"),
+        ];
+        gitHub.ReviewedBy["Alice"] = [3];
+        gitHub.ClosedPullRequests = [Closed(9, closedAt: Now.AddDays(-1), merged: true)];
+
+        var outcome = await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+
+        Assert.Equal(2, outcome!.Value.Result.OpenPullRequests);
+        Assert.DoesNotContain("files:2", gitHub.Calls);
+        Assert.DoesNotContain("closed", gitHub.Calls);
+        await using var db = Db();
+        Assert.True((await db.TrackedRepositoryUsers.SingleAsync()).ReviewerOnly);
+        Assert.Equal([1, 3], await db.PullRequests.Select(p => p.Number).OrderBy(n => n).ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_stored_pull_request_stays_open_when_the_reviewer_is_no_longer_asked()
+    {
+        var alice = await AddReviewerAsync("alice");
+        gitHub.OpenPullRequests = [PullRequest(1, sha: "sha1", requestedReviewers: ["alice"])];
+        await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+
+        gitHub.OpenPullRequests = [PullRequest(1, sha: "sha1", updatedAt: Now)];
+        await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+
+        await using var db = Db();
+        var pr = await db.PullRequests.SingleAsync();
+        Assert.Equal(PullRequestState.Open, pr.State);
+        Assert.Empty(pr.RequestedReviewers); // updated, so it is no longer shown to them
+    }
+
+    [Fact]
+    public async Task A_reviewers_pull_request_that_merges_is_kept_but_other_closed_ones_are_not_stored()
+    {
+        var alice = await AddReviewerAsync("alice");
+        gitHub.OpenPullRequests = [PullRequest(1, sha: "sha1", requestedReviewers: ["alice"])];
+        await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+
+        gitHub.OpenPullRequests = [];
+        gitHub.ClosedPullRequests = [Closed(1, closedAt: Now, merged: true), Closed(9, closedAt: Now, merged: true)];
+        await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+
+        await using var db = Db();
+        var pr = await db.PullRequests.SingleAsync();
+        Assert.Equal((1, PullRequestState.Merged), (pr.Number, pr.State));
+    }
+
+    [Fact]
+    public async Task Everything_is_synced_once_a_member_tracks_a_reviewer_only_repository()
+    {
+        var alice = await AddReviewerAsync("alice");
+        gitHub.OpenPullRequests = [PullRequest(1, sha: "sha1", requestedReviewers: ["alice"]), PullRequest(2, sha: "sha2")];
+        gitHub.ClosedPullRequests = [Closed(9, closedAt: Now.AddDays(-5), merged: true)];
+        await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+
+        var bob = await AddUserAsync("bob", token: "token-bob");
+        gitHub.Repos.Add(Repo);
+        await CreateService().TrackAndSyncAsync(bob, "acme", "api", CancellationToken.None);
+
+        await using var db = Db();
+        Assert.Equal([1, 2, 9], await db.PullRequests.Select(p => p.Number).OrderBy(n => n).ToListAsync());
+        Assert.Equal(
+            [(alice, true), (bob, false)],
+            (await db.TrackedRepositoryUsers.OrderBy(t => t.UserId).ToListAsync()).Select(t => (t.UserId, t.ReviewerOnly)));
+    }
+
+    [Fact]
+    public async Task A_failed_search_for_reviewed_pull_requests_does_not_stop_the_sync()
+    {
+        var alice = await AddReviewerAsync("alice");
+        gitHub.OpenPullRequests = [PullRequest(1, sha: "sha1", requestedReviewers: ["alice"])];
+        gitHub.FailWith["reviewed-by:alice"] = new GitHubUnavailableException(new HttpRequestException("boom"));
+
+        var outcome = await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+
+        Assert.Equal(1, outcome!.Value.Result.OpenPullRequests);
+    }
+
+    [Fact]
+    public async Task A_tracked_repository_still_syncs_after_it_drops_out_of_the_users_list()
+    {
+        var alice = await AddReviewerAsync("alice");
+        await CreateService().TrackAndSyncAsync(alice, "acme", "api", CancellationToken.None);
+        gitHub.ReviewingRepos.Clear();
+        repoCache.Clear();
+
+        var outcome = await CreateService().TrackAndSyncAsync(alice, "ACME", "api", CancellationToken.None);
+        Assert.Equal("acme/api", outcome!.Value.FullName);
+
+        // The link is the proof, so another user without one still gets nothing.
+        var mallory = await AddUserAsync("mallory", token: "token-mallory");
+        Assert.Null(await CreateService().TrackAndSyncAsync(mallory, "acme", "api", CancellationToken.None));
+    }
+
     private PullRequestSyncService CreateService()
     {
         var db = Db();
         serviceContexts.Add(db);
-        var repoService = new RepoService(gitHub, tokens, repoCache);
+        var repoService = new RepoService(gitHub, tokens, repoCache, NullLogger<RepoService>.Instance);
         return new PullRequestSyncService(
             db,
             gitHub,
@@ -625,6 +768,14 @@ public sealed class PullRequestSyncServiceTests : IAsyncLifetime
         }
 
         return user.Id;
+    }
+
+    /// <summary>A user who reviews in the repository but does not belong to it.</summary>
+    private async Task<int> AddReviewerAsync(string login)
+    {
+        gitHub.Repos.Clear();
+        gitHub.ReviewingRepos.Add(Repo);
+        return await AddUserAsync(login, token: $"token-{login}");
     }
 
     private async Task<int> TrackAsync(params int[] userIds)

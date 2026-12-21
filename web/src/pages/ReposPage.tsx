@@ -1,17 +1,43 @@
 import { CircleAlert, FolderGit2, Search, SearchX } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { EmptyState } from '@/components/EmptyState'
-import { RepoCard, RepoCardSkeleton } from '@/components/RepoCard'
+import { RepoCard, RepoCardSkeleton, type RepoCardData } from '@/components/RepoCard'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { isApiError, type Repo, type TrackedRepo } from '@/lib/api'
+import { isApiError, type TrackedRepo } from '@/lib/api'
 import { plural } from '@/lib/format'
 import { useRepos, useTrackedRepos } from '@/lib/queries'
+import { cn } from '@/lib/utils'
 
 const SKELETON_COUNT = 6
 
-function matches(repo: Repo, term: string): boolean {
+// Which repositories to show, kept in the URL (?show=reviewing) like the pull request filters.
+const SHOW_PARAM = 'show'
+const SHOW_OPTIONS = [
+  { value: 'all', label: 'All', includes: () => true },
+  { value: 'mine', label: 'Mine', includes: (repo: RepoCardData) => repo.isMember },
+  { value: 'reviewing', label: 'Reviewing', includes: (repo: RepoCardData) => repo.isReviewer },
+] as const
+
+/** A tracked repository GitHub's list no longer has, for example because the user's reviews there are old. */
+function fromTracked(tracked: TrackedRepo): RepoCardData {
+  return {
+    owner: tracked.owner,
+    name: tracked.name,
+    fullName: tracked.fullName,
+    description: null,
+    isPrivate: tracked.isPrivate,
+    language: null,
+    htmlUrl: tracked.htmlUrl,
+    pushedAt: null,
+    isMember: !tracked.reviewerOnly,
+    isReviewer: tracked.reviewerOnly,
+  }
+}
+
+function matches(repo: RepoCardData, term: string): boolean {
   return (
     repo.fullName.toLowerCase().includes(term) ||
     (repo.description?.toLowerCase().includes(term) ?? false) ||
@@ -25,6 +51,18 @@ export function ReposPage() {
   // The search box is the only client state; the repo lists themselves stay in the query cache.
   const [search, setSearch] = useState('')
   const term = search.trim().toLowerCase()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const show = SHOW_OPTIONS.find((option) => option.value === searchParams.get(SHOW_PARAM)) ?? SHOW_OPTIONS[0]
+  const setShow = (value: (typeof SHOW_OPTIONS)[number]['value']) =>
+    setSearchParams(
+      (params) => {
+        const next = new URLSearchParams(params)
+        if (value === 'all') next.delete(SHOW_PARAM)
+        else next.set(SHOW_PARAM, value)
+        return next
+      },
+      { replace: true },
+    )
 
   // GitHub names are case-insensitive, so match tracked repos to GitHub repos by lower-cased full name.
   const trackedByName = useMemo(
@@ -32,37 +70,65 @@ export function ReposPage() {
     [trackedRepos.data],
   )
 
+  const allRepos = useMemo<RepoCardData[]>(() => {
+    if (!repos.data) return []
+    const listed = new Set(repos.data.map((repo) => repo.fullName.toLowerCase()))
+    const missing = (trackedRepos.data ?? []).filter((repo) => !listed.has(repo.fullName.toLowerCase()))
+    return [...repos.data, ...missing.map(fromTracked)]
+  }, [repos.data, trackedRepos.data])
+
+  const shownRepos = useMemo(() => allRepos.filter((repo) => show.includes(repo)), [allRepos, show])
   const visibleRepos = useMemo(
-    () => (repos.data ?? []).filter((repo) => term === '' || matches(repo, term)),
-    [repos.data, term],
+    () => shownRepos.filter((repo) => term === '' || matches(repo, term)),
+    [shownRepos, term],
   )
 
   return (
     <div className="flex flex-col gap-6">
       <title>Repositories · PR Radar</title>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Your repositories</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Repositories</h1>
           <p className="text-sm text-muted-foreground">
             {repos.isSuccess
-              ? `${plural(repos.data.length, 'repository', 'repositories')}, most recently updated first`
+              ? `${plural(shownRepos.length, 'repository', 'repositories')}, most recently updated first`
               : 'Pick a repository to see its pull requests ranked by risk.'}
           </p>
         </div>
-        <div className="relative w-full sm:w-72">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
-          <Input
-            type="search"
-            placeholder="Search repositories"
-            aria-label="Search repositories"
-            className="pl-8"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            disabled={!repos.isSuccess || repos.data.length === 0}
-          />
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div role="group" aria-label="Which repositories" className="flex items-center gap-1">
+            {SHOW_OPTIONS.map((option) => (
+              <Button
+                key={option.value}
+                variant="outline"
+                size="sm"
+                aria-pressed={option === show}
+                onClick={() => setShow(option.value)}
+                disabled={!repos.isSuccess}
+                className={cn(option === show && 'border-foreground/40 bg-muted')}
+              >
+                {option.label}
+                {repos.isSuccess && (
+                  <span className="text-muted-foreground tabular-nums">{allRepos.filter(option.includes).length}</span>
+                )}
+              </Button>
+            ))}
+          </div>
+          <div className="relative w-full sm:w-72">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+            <Input
+              type="search"
+              placeholder="Search repositories"
+              aria-label="Search repositories"
+              className="pl-8"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              disabled={!repos.isSuccess || allRepos.length === 0}
+            />
+          </div>
         </div>
       </div>
 
@@ -107,15 +173,32 @@ export function ReposPage() {
         </Alert>
       )}
 
-      {repos.isSuccess && repos.data.length === 0 && (
+      {repos.isSuccess && allRepos.length === 0 && (
         <EmptyState
           icon={<FolderGit2 className="size-6 text-muted-foreground" aria-hidden />}
           title="No repositories yet"
-          description="Repositories you own or can access on GitHub will appear here."
+          description="Repositories you own, can access or review in on GitHub will appear here."
         />
       )}
 
-      {repos.isSuccess && repos.data.length > 0 && visibleRepos.length === 0 && (
+      {repos.isSuccess && allRepos.length > 0 && shownRepos.length === 0 && (
+        <EmptyState
+          icon={<FolderGit2 className="size-6 text-muted-foreground" aria-hidden />}
+          title={show.value === 'reviewing' ? 'No reviews yet' : 'No repositories of your own'}
+          description={
+            show.value === 'reviewing'
+              ? "Repositories appear here when you review someone else's pull request, or are asked to."
+              : 'Repositories you own, collaborate on or reach through an organisation appear here.'
+          }
+          action={
+            <Button variant="outline" size="sm" onClick={() => setShow('all')}>
+              Show all repositories
+            </Button>
+          }
+        />
+      )}
+
+      {repos.isSuccess && shownRepos.length > 0 && visibleRepos.length === 0 && (
         <EmptyState
           icon={<SearchX className="size-6 text-muted-foreground" aria-hidden />}
           title={`No repositories match "${search.trim()}"`}
@@ -131,7 +214,7 @@ export function ReposPage() {
       {visibleRepos.length > 0 && (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {visibleRepos.map((repo) => (
-            <li key={repo.id}>
+            <li key={repo.fullName}>
               <RepoCard repo={repo} tracked={trackedByName.get(repo.fullName.toLowerCase())} />
             </li>
           ))}

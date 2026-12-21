@@ -25,6 +25,15 @@ internal sealed class FakeGitHubApi : IGitHubApi
     /// <summary>Checks by commit SHA.</summary>
     public Dictionary<string, IReadOnlyList<GitHubCheck>> Checks { get; } = [];
 
+    /// <summary>Unresolved review threads by pull request number; missing numbers have none.</summary>
+    public Dictionary<int, int> UnresolvedThreads { get; } = [];
+
+    /// <summary>Repositories the search for reviewed pull requests finds.</summary>
+    public List<GitHubRepo> ReviewingRepos { get; } = [];
+
+    /// <summary>Login to the open pull requests they reviewed.</summary>
+    public Dictionary<string, IReadOnlyList<int>> ReviewedBy { get; } = [];
+
     /// <summary>Tokens GitHub rejects as revoked.</summary>
     public HashSet<string> RejectedTokens { get; } = [];
 
@@ -74,6 +83,19 @@ internal sealed class FakeGitHubApi : IGitHubApi
         string accessToken, long repositoryId, string commitSha, CancellationToken cancellationToken) =>
         Respond($"checks:{commitSha}", accessToken, Checks.GetValueOrDefault(commitSha) ?? []);
 
+    public Task<IReadOnlyDictionary<int, int>> GetUnresolvedThreadCountsAsync(
+        string accessToken, string owner, string name, IReadOnlyCollection<int> numbers, CancellationToken cancellationToken) =>
+        Respond<IReadOnlyDictionary<int, int>>(
+            "threads", accessToken, numbers.ToDictionary(n => n, n => UnresolvedThreads.GetValueOrDefault(n)));
+
+    public Task<IReadOnlyList<GitHubRepo>> GetReviewingRepositoriesAsync(
+        string accessToken, CancellationToken cancellationToken) =>
+        Respond<IReadOnlyList<GitHubRepo>>("reviewing", accessToken, ReviewingRepos.ToList());
+
+    public Task<IReadOnlyList<int>> GetOpenPullRequestsReviewedByAsync(
+        string accessToken, string owner, string name, string login, CancellationToken cancellationToken) =>
+        Respond($"reviewed-by:{login}", accessToken, ReviewedBy.GetValueOrDefault(login) ?? []);
+
     private Task<T> Respond<T>(string call, string accessToken, T result)
     {
         Calls.Add(call);
@@ -84,7 +106,7 @@ internal sealed class FakeGitHubApi : IGitHubApi
             throw new GitHubUnauthorizedException();
         }
 
-        if (HiddenFromTokens.Contains(accessToken) && call != "repos")
+        if (HiddenFromTokens.Contains(accessToken) && call is not ("repos" or "reviewing"))
         {
             throw new GitHubNotFoundException();
         }

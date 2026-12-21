@@ -1,5 +1,6 @@
 import { ChevronUp, ExternalLink } from 'lucide-react'
 import { useId, useState } from 'react'
+import { PullRequestChips } from '@/components/PullRequestChips'
 import { RiskBadge } from '@/components/RiskBadge'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -27,6 +28,7 @@ function Columns() {
         </TableHead>
         <TableHead className="w-32">Risk</TableHead>
         <TableHead>Pull request</TableHead>
+        <TableHead className="hidden lg:table-cell">Alerts</TableHead>
         <TableHead className="hidden md:table-cell">Why</TableHead>
         <TableHead className="hidden text-right sm:table-cell">Size</TableHead>
         <TableHead className="hidden text-right lg:table-cell">Updated</TableHead>
@@ -84,7 +86,7 @@ function PullRequestRow({
         <RiskBadge level={pr.riskLevel} score={pr.score} />
       </TableCell>
 
-      <TableCell className="min-w-64 align-top whitespace-normal">
+      <TableCell className="min-w-52 align-top whitespace-normal">
         <div className="flex flex-col gap-1">
           <div className="flex items-baseline gap-1.5">
             <button
@@ -129,12 +131,28 @@ function PullRequestRow({
             )}
           </div>
 
+          {/* The "Alerts" column is hidden on narrow screens, so the chips show here instead. */}
+          <PullRequestChips pr={pr} onOpen={() => onOpen(pr.id)} className="lg:hidden" />
+
           {/* The "Why" column is hidden on narrow screens, so show the biggest reason here instead. */}
           {reasons[0] && <p className="text-xs md:hidden">{reasons[0].reason}</p>}
         </div>
       </TableCell>
 
-      <TableCell className="hidden max-w-sm min-w-56 align-top whitespace-normal md:table-cell">
+      <TableCell className="hidden pt-2.5 align-top lg:table-cell">
+        <PullRequestChips
+          pr={pr}
+          onOpen={() => onOpen(pr.id)}
+          fallback={
+            <span className="text-xs text-muted-foreground">
+              <span aria-hidden>—</span>
+              <span className="sr-only">No alerts</span>
+            </span>
+          }
+        />
+      </TableCell>
+
+      <TableCell className="hidden max-w-sm min-w-48 align-top whitespace-normal md:table-cell">
         <SignalReasons reasons={reasons} />
       </TableCell>
 
@@ -227,6 +245,9 @@ export function PullRequestTableSkeleton({ rows = 5 }: { rows?: number }) {
             <TableCell>
               <Skeleton className="h-4 w-3/4" />
               <Skeleton className="mt-2 h-3 w-1/3" />
+            </TableCell>
+            <TableCell className="hidden lg:table-cell">
+              <Skeleton className="h-5 w-32" />
             </TableCell>
             <TableCell className="hidden md:table-cell">
               <Skeleton className="h-3 w-full" />

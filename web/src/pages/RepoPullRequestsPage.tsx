@@ -108,6 +108,7 @@ function RepoPullRequests({ owner, name }: { owner: string; name: string }) {
               {pulls.isSuccess ? (
                 <>
                   {plural(pulls.data.pullRequests.length, 'open pull request')}, riskiest first
+                  {repo?.reviewerOnly && ' · showing only pull requests you review'}
                   {repo?.lastSyncedAt && lastSynced && (
                     <>
                       {' · '}
@@ -214,11 +215,19 @@ function RepoPullRequests({ owner, name }: { owner: string; name: string }) {
       {pulls.isSuccess && pulls.data.pullRequests.length === 0 && (
         <EmptyState
           icon={<GitPullRequest className="size-6 text-muted-foreground" aria-hidden />}
-          title={repo?.lastSyncedAt ? 'No open pull requests' : 'Waiting for the first sync'}
+          title={
+            !repo?.lastSyncedAt
+              ? 'Waiting for the first sync'
+              : repo.reviewerOnly
+                ? 'Nothing for you to review'
+                : 'No open pull requests'
+          }
           description={
-            repo?.lastSyncedAt
-              ? 'Nothing needs attention in this repository right now.'
-              : 'Pull requests appear here once the first sync finishes. Sync now to fetch them straight away.'
+            !repo?.lastSyncedAt
+              ? 'Pull requests appear here once the first sync finishes. Sync now to fetch them straight away.'
+              : repo.reviewerOnly
+                ? "You aren't a member of this repository, so only open pull requests you review appear here."
+                : 'Nothing needs attention in this repository right now.'
           }
         />
       )}

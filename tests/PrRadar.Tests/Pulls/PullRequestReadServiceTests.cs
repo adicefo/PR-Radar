@@ -240,6 +240,88 @@ public sealed class PullRequestReadServiceTests(PostgresFixture postgres) : IAsy
         Assert.NotNull(await CreateService().GetAsync(alice, pr.Id, CancellationToken.None));
     }
 
+    [Fact]
+    public async Task Lists_failed_checks_once_per_name_even_when_the_CI_weight_is_zero()
+    {
+        var db = Db();
+        var alice = await AddUserAsync(db, "alice");
+        var repo = await AddRepoAsync(db, "acme", "api", alice);
+        db.PullRequests.Add(PullRequest(repo.Id, 1, checks:
+        [
+            Check("test", CheckOutcome.Failed, "Failed: 3 tests failed"),
+            Check("build", CheckOutcome.Failed),
+            Check("build", CheckOutcome.Failed, "Timed out"),
+            Check("lint", CheckOutcome.Passed),
+        ]));
+        await db.SaveChangesAsync();
+        await Settings(Db()).SaveAsync(
+            alice,
+            ScoringOptions.Default with { Weights = new SignalWeights { CiStatus = 0 } },
+            CancellationToken.None);
+
+        var row = (await CreateService().ListForRepoAsync(alice, "acme", "api", CancellationToken.None))!.PullRequests[0];
+
+        Assert.Equal(
+            [new FailedCheckResponse("build", "Timed out", null), new FailedCheckResponse("test", "Failed: 3 tests failed", null)],
+            row.FailedChecks);
+        var detail = await CreateService().GetAsync(alice, row.Id, CancellationToken.None);
+        Assert.Contains(detail!.Checks, c => c is { Name: "test", FailureReason: "Failed: 3 tests failed" });
+    }
+
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData(0, 0)]
+    [InlineData(2, 8)]
+    public async Task Unresolved_threads_are_returned_and_scored(int? threads, int expectedPoints)
+    {
+        var db = Db();
+        var alice = await AddUserAsync(db, "alice");
+        var repo = await AddRepoAsync(db, "acme", "api", alice);
+        var pr = PullRequest(repo.Id, 1);
+        pr.UnresolvedThreads = threads;
+        db.PullRequests.Add(pr);
+        await db.SaveChangesAsync();
+
+        var row = (await CreateService().ListForRepoAsync(alice, "acme", "api", CancellationToken.None))!.PullRequests[0];
+
+        Assert.Equal(threads, row.UnresolvedThreads);
+        Assert.Equal(expectedPoints, row.Signals.Single(s => s.Signal == ScoringSignal.UnresolvedComments).Points);
+        Assert.Equal(threads, (await CreateService().GetAsync(alice, pr.Id, CancellationToken.None))!.UnresolvedThreads);
+    }
+
+    [Fact]
+    public async Task A_reviewer_sees_only_the_pull_requests_they_review_and_a_member_sees_all()
+    {
+        var db = Db();
+        var alice = await AddUserAsync(db, "Alice");
+        var bob = await AddUserAsync(db, "bob");
+        var repo = await AddRepoAsync(db, "acme", "api", alice, bob);
+        repo.Users.Single(u => u.UserId == alice).ReviewerOnly = true;
+        var own = PullRequest(repo.Id, 4, reviews: [Review("alice", ReviewState.Commented, Now)]);
+        own.AuthorLogin = "alice";
+        var unrelated = PullRequest(repo.Id, 3, requestedReviewers: ["carol"]);
+        var requested = PullRequest(repo.Id, 1, requestedReviewers: ["carol", "ALICE"]);
+        db.PullRequests.AddRange(
+            requested,
+            PullRequest(repo.Id, 2, reviews: [Review("alice", ReviewState.Approved, Now)]),
+            unrelated,
+            own);
+        await db.SaveChangesAsync();
+
+        var forAlice = await CreateService().ListForRepoAsync(alice, "acme", "api", CancellationToken.None);
+        var forBob = await CreateService().ListForRepoAsync(bob, "acme", "api", CancellationToken.None);
+
+        Assert.Equal([1, 2], forAlice!.PullRequests.Select(p => p.Number).Order());
+        Assert.Equal((2, true), (forAlice.Repo.OpenPullRequests, forAlice.Repo.ReviewerOnly));
+        Assert.Equal([1, 2, 3, 4], forBob!.PullRequests.Select(p => p.Number).Order());
+        Assert.Equal((4, false), (forBob.Repo.OpenPullRequests, forBob.Repo.ReviewerOnly));
+
+        Assert.NotNull(await CreateService().GetAsync(alice, requested.Id, CancellationToken.None));
+        Assert.Null(await CreateService().GetAsync(alice, unrelated.Id, CancellationToken.None));
+        Assert.Null(await CreateService().GetAsync(alice, own.Id, CancellationToken.None));
+        Assert.NotNull(await CreateService().GetAsync(bob, unrelated.Id, CancellationToken.None));
+    }
+
     private PullRequestReadService CreateService()
     {
         var db = Db();

@@ -64,6 +64,12 @@ public sealed class PullRequest
     public List<string> Labels { get; set; } = [];
 
     /// <summary>
+    /// Unresolved review threads plus conversation comments that are not hidden (the count only, never their text);
+    /// null until first counted.
+    /// </summary>
+    public int? UnresolvedThreads { get; set; }
+
+    /// <summary>
     /// When files and reviews were last fetched; null if never, which is the case for a pull request first seen
     /// after it was already closed (only its summary is stored, so line counts are 0).
     /// </summary>

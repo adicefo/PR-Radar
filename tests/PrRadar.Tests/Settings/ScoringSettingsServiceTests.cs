@@ -96,7 +96,7 @@ public sealed class ScoringSettingsServiceTests(PostgresFixture postgres) : IAsy
 
     private static ScoringOptions Custom() => new()
     {
-        Weights = new SignalWeights { Size = 10, Staleness = 30, RiskyFiles = 40, ReviewState = 5, CiStatus = 10, TestCoverage = 5 },
+        Weights = new SignalWeights { Size = 10, Staleness = 30, RiskyFiles = 35, ReviewState = 5, CiStatus = 10, TestCoverage = 5, UnresolvedComments = 5 },
         RiskyFilePatterns = ["infra/", "*.tf"],
         TestFilePatterns = ["spec/"],
         SourceFilePatterns = ["*.rb"],

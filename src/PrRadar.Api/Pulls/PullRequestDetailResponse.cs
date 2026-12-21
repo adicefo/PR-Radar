@@ -8,6 +8,7 @@ namespace PrRadar.Api.Pulls;
 /// <param name="RequestedReviewers">Users and teams (as <c>owner/team</c>) asked to review who have not yet.</param>
 /// <param name="FlaggedFiles">Paths that matched a risky-file pattern.</param>
 /// <param name="Reviews">Submitted reviews, oldest first.</param>
+/// <param name="UnresolvedThreads">Unresolved review threads and open conversation comments; null when not counted yet.</param>
 /// <param name="DetailsSyncedAt">
 /// When files and reviews were last fetched from GitHub; null for a pull request first seen after it closed.
 /// </param>
@@ -42,5 +43,6 @@ public sealed record PullRequestDetailResponse(
     IReadOnlyList<PullRequestFileResponse> Files,
     IReadOnlyList<PullRequestReviewResponse> Reviews,
     IReadOnlyList<PullRequestCheckResponse> Checks,
+    int? UnresolvedThreads,
     DateTimeOffset? DetailsSyncedAt,
     DateTimeOffset? ChecksSyncedAt);

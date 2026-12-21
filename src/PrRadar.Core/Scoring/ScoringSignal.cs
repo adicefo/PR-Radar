@@ -8,4 +8,5 @@ public enum ScoringSignal
     ReviewState,
     CiStatus,
     TestCoverage,
+    UnresolvedComments,
 }

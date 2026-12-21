@@ -11,6 +11,7 @@ internal sealed class PullRequestCheckConfiguration : IEntityTypeConfiguration<P
         builder.ToTable("PullRequestChecks");
         builder.HasIndex(c => c.PullRequestId);
         builder.Property(c => c.Outcome).HasConversion<string>().HasMaxLength(32);
+        builder.Property(c => c.FailureReason).HasMaxLength(200); // GitHubStateMapper cuts it to fit
         builder.Property(c => c.DetailsUrl).HasMaxLength(2048);
     }
 }

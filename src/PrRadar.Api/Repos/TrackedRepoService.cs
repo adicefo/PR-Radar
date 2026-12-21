@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using PrRadar.Api.Pulls;
 using PrRadar.Api.Sync;
 using PrRadar.Data;
 using PrRadar.Data.Entities;
@@ -12,23 +13,11 @@ namespace PrRadar.Api.Repos;
 /// </summary>
 public sealed class TrackedRepoService(PrRadarDbContext db, RepositorySyncLocks locks)
 {
-    private static readonly Expression<Func<TrackedRepository, TrackedRepoResponse>> ToResponse = r => new TrackedRepoResponse(
-        r.Id,
-        r.Owner,
-        r.Name,
-        r.Owner + "/" + r.Name,
-        r.IsPrivate,
-        r.HtmlUrl,
-        r.PullRequests.Count(p => p.State == PullRequestState.Open),
-        r.LastSyncedAt,
-        r.LastSyncError,
-        r.LastSyncErrorAt);
-
     public async Task<IReadOnlyList<TrackedRepoResponse>> ListForUserAsync(int userId, CancellationToken cancellationToken) =>
         await TrackedBy(userId)
             .OrderBy(r => r.Owner)
             .ThenBy(r => r.Name)
-            .Select(ToResponse)
+            .Select(ToResponse(userId))
             .ToListAsync(cancellationToken);
 
     /// <summary>The tracked repository with this owner and name (any case), or null when the user does not track it.</summary>
@@ -47,7 +36,7 @@ public sealed class TrackedRepoService(PrRadarDbContext db, RepositorySyncLocks 
             // (PostgreSQL sorts nulls first when descending, hence the explicit null check.)
             .OrderByDescending(r => r.LastSyncedAt != null)
             .ThenByDescending(r => r.LastSyncedAt)
-            .Select(ToResponse)
+            .Select(ToResponse(userId))
             .FirstOrDefaultAsync(cancellationToken);
     }
 
@@ -75,6 +64,23 @@ public sealed class TrackedRepoService(PrRadarDbContext db, RepositorySyncLocks 
             .ExecuteDeleteAsync(cancellationToken);
 
         return true;
+    }
+
+    private static Expression<Func<TrackedRepository, TrackedRepoResponse>> ToResponse(int userId)
+    {
+        var visible = PullRequestVisibility.For(userId);
+        return r => new TrackedRepoResponse(
+            r.Id,
+            r.Owner,
+            r.Name,
+            r.Owner + "/" + r.Name,
+            r.IsPrivate,
+            r.HtmlUrl,
+            r.PullRequests.AsQueryable().Where(visible).Count(p => p.State == PullRequestState.Open),
+            r.LastSyncedAt,
+            r.LastSyncError,
+            r.LastSyncErrorAt,
+            r.Users.Any(u => u.UserId == userId && u.ReviewerOnly));
     }
 
     private IQueryable<TrackedRepository> TrackedBy(int userId) =>

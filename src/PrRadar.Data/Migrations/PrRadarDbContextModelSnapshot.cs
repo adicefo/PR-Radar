@@ -133,6 +133,9 @@ namespace PrRadar.Data.Migrations
                     b.Property<int>("TrackedRepositoryId")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("UnresolvedThreads")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -160,6 +163,10 @@ namespace PrRadar.Data.Migrations
                     b.Property<string>("DetailsUrl")
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -299,6 +306,9 @@ namespace PrRadar.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.Property<int>("UnresolvedCommentsWeight")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -372,6 +382,9 @@ namespace PrRadar.Data.Migrations
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("ReviewerOnly")
+                        .HasColumnType("boolean");
 
                     b.HasKey("TrackedRepositoryId", "UserId");
 

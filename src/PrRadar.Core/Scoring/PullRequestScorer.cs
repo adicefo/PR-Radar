@@ -66,6 +66,7 @@ public static class PullRequestScorer
             ReviewStateSignal.Evaluate(pullRequest, weights.ReviewState),
             CiStatusSignal.Evaluate(pullRequest.Checks, weights.CiStatus),
             TestCoverageSignal.Evaluate(pullRequest.Files, patterns.Test, patterns.Source, weights.TestCoverage),
+            UnresolvedCommentsSignal.Evaluate(pullRequest.UnresolvedThreads, weights.UnresolvedComments),
         ];
 
         var score = Math.Min(100, signals.Sum(s => s.Points));

@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, Code2, ExternalLink, GitPullRequest, Globe, Lock, Radar, RefreshCw } from 'lucide-react'
+import { CircleAlert, CircleCheck, Code2, ExternalLink, Eye, GitPullRequest, Globe, Lock, Radar, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -9,8 +9,11 @@ import { formatDateTime, formatRelative, plural } from '@/lib/format'
 import { pullRequestsPath } from '@/lib/paths'
 import { useSyncRepo } from '@/lib/queries'
 
+/** What a card shows. A tracked repository missing from GitHub's list has no more than this. */
+export type RepoCardData = Omit<Repo, 'id' | 'defaultBranch'>
+
 /** One repository in the picker. `tracked` is set when the user already tracks it in PR Radar. */
-export function RepoCard({ repo, tracked }: { repo: Repo; tracked?: TrackedRepo }) {
+export function RepoCard({ repo, tracked }: { repo: RepoCardData; tracked?: TrackedRepo }) {
   const updated = formatRelative(repo.pushedAt)
   const sync = useSyncRepo()
   const startSync = () => sync.mutate({ owner: repo.owner, name: repo.name })
@@ -42,6 +45,15 @@ export function RepoCard({ repo, tracked }: { repo: Repo; tracked?: TrackedRepo 
               <Radar className="size-3.5" aria-hidden />
               Tracked · {plural(tracked.openPullRequests, 'open PR')}
             </span>
+          )}
+          {repo.isReviewer && (
+            <Badge
+              variant="secondary"
+              title={repo.isMember ? 'You review pull requests here' : 'You see only the pull requests you review'}
+            >
+              <Eye aria-hidden />
+              Reviewer
+            </Badge>
           )}
           {repo.language && (
             <span className="flex items-center gap-1 truncate">

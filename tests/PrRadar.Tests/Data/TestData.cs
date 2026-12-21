@@ -101,5 +101,6 @@ internal static class TestData
         return pullRequest;
     }
 
-    public static PullRequestCheck Check(string name, CheckOutcome outcome) => new() { Name = name, Outcome = outcome };
+    public static PullRequestCheck Check(string name, CheckOutcome outcome, string? failureReason = null) =>
+        new() { Name = name, Outcome = outcome, FailureReason = failureReason };
 }

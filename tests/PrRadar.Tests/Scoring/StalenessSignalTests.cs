@@ -7,7 +7,11 @@ namespace PrRadar.Tests.Scoring;
 
 public sealed class StalenessSignalTests
 {
-    private static readonly ScoringOptions Options = new() { StaleAfterDays = 7 };
+    private static readonly ScoringOptions Options = new()
+    {
+        Weights = new SignalWeights { Staleness = 20 },
+        StaleAfterDays = 7,
+    };
 
     [Fact]
     public void Gives_no_points_for_a_pull_request_active_today()

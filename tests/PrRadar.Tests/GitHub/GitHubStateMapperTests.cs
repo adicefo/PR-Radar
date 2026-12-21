@@ -56,4 +56,37 @@ public sealed class GitHubStateMapperTests
     {
         Assert.Equal(expected, GitHubStateMapper.ToCheckOutcome(state));
     }
+
+    [Theory]
+    [InlineData("failure", null, "Failed")]
+    [InlineData("failure", "3 tests failed", "Failed: 3 tests failed")]
+    [InlineData("timed_out", " ", "Timed out")]
+    [InlineData("cancelled", null, "Cancelled")]
+    [InlineData("action_required", null, "Action required")]
+    [InlineData("startup_failure", null, "Failed to start")]
+    [InlineData("something_new", null, "Failed")]
+    [InlineData(null, "a\r\n  b\0c", "Failed: a b c")]
+    public void Explains_why_a_check_run_failed(string? conclusion, string? title, string expected)
+    {
+        Assert.Equal(expected, GitHubStateMapper.ToFailureReason(conclusion, title));
+    }
+
+    [Theory]
+    [InlineData("Coverage dropped to 71%", "Coverage dropped to 71%")]
+    [InlineData("", "Failed")]
+    [InlineData(null, "Failed")]
+    public void Explains_why_a_commit_status_failed(string? description, string expected)
+    {
+        Assert.Equal(expected, GitHubStateMapper.ToFailureReason(description));
+    }
+
+    [Fact]
+    public void Cuts_long_failure_reasons_without_splitting_an_emoji()
+    {
+        var emoji = char.ConvertFromUtf32(0x1F600);
+
+        Assert.Equal(200, GitHubStateMapper.ToFailureReason(new string('x', 200)).Length);
+        Assert.Equal(new string('x', 199) + "…", GitHubStateMapper.ToFailureReason(new string('x', 201)));
+        Assert.Equal(new string('x', 198) + "…", GitHubStateMapper.ToFailureReason(new string('x', 198) + emoji + emoji));
+    }
 }
