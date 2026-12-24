@@ -3,6 +3,7 @@ using PrRadar.Api.Auth;
 using PrRadar.Api.Database;
 using PrRadar.Api.Endpoints;
 using PrRadar.Api.GitHub;
+using PrRadar.Api.GitHub.Demo;
 using PrRadar.Api.Pulls;
 using PrRadar.Api.Repos;
 using PrRadar.Api.Settings;
@@ -17,9 +18,12 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
+// Demo mode (development only) shows made-up GitHub data from its own database. See DemoGitHubScenario.
+var useDemoGitHub = builder.UseDemoGitHubIfEnabled();
+
 builder.Services.AddPrRadarData(builder.Configuration);
 builder.Services.AddDatabaseStartup(builder.Configuration);
-builder.Services.AddGitHubApi();
+builder.Services.AddGitHubApi(useDemoGitHub);
 builder.Services.AddUserAccounts();
 builder.Services.AddGitHubAuthentication(builder.Configuration);
 builder.Services.AddRepos();
@@ -29,6 +33,11 @@ builder.Services.AddPullRequests();
 builder.Services.AddHealthChecks().AddDbContextCheck<PrRadarDbContext>("database");
 
 var app = builder.Build();
+
+if (useDemoGitHub)
+{
+    app.Logger.LogWarning("Demo mode is on: GitHub data is made up and stored in its own database");
+}
 
 app.UseExceptionHandler();
 app.UseWebAppStaticFiles(); // the built React app, when present; before sign-in, which it does not need

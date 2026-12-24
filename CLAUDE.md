@@ -31,6 +31,7 @@ docker compose up -d
 dotnet build
 dotnet test
 dotnet run --project src/PrRadar.Api
+dotnet run --project src/PrRadar.Api --launch-profile demo   # made-up GitHub data, own database
 dotnet ef migrations add <Name> --project src/PrRadar.Data --startup-project src/PrRadar.Api
 dotnet ef database update --project src/PrRadar.Data --startup-project src/PrRadar.Api
 
@@ -56,7 +57,7 @@ Run `dotnet test` and `npm run lint && npm run typecheck` before declaring a tas
 - Endpoints live in the API project, grouped by feature using `MapGroup` and extension methods (for example `MapRepoEndpoints`). Keep `Program.cs` thin.
 - Use DTOs for API responses. Do not return EF entities directly.
 - Fetch from GitHub in the background sync service and cache in PostgreSQL. Request handlers read from the database and should not call GitHub on every request, except for the manual sync endpoint and `GET /api/repos` (the repo picker list, which is per user and cached in memory for 2 minutes).
-- All GitHub calls go through `IGitHubApi` (`src/PrRadar.Api/GitHub/`). Only `OctokitGitHubApi` references Octokit, and it converts Octokit errors to `GitHubUnauthorizedException`, `GitHubRateLimitException`, `GitHubNotFoundException` or `GitHubUnavailableException`. A 404 on a repository during sync means that user lost access: their `TrackedRepositoryUsers` link is removed.
+- All GitHub calls go through `IGitHubApi` (`src/PrRadar.Api/GitHub/`). In demo mode (`DemoGitHub:Enabled`, Development only, own database) `DemoGitHubApi` serves made-up data from `DemoGitHubScenario` instead; add a case there when a feature needs one to try by hand. Only `OctokitGitHubApi` references Octokit, and it converts Octokit errors to `GitHubUnauthorizedException`, `GitHubRateLimitException`, `GitHubNotFoundException` or `GitHubUnavailableException`. A 404 on a repository during sync means that user lost access: their `TrackedRepositoryUsers` link is removed.
 - Resolved review threads, hidden comments and "repositories I review in" exist only in GitHub's GraphQL API. Those queries live in `GitHubGraphQlQueries`, still behind `IGitHubApi`. GraphQL reports errors with HTTP 200, and a failure or 404 there must never stop a sync or remove a user's link.
 - Request handlers only return PR data for repositories the user is linked to in `TrackedRepositoryUsers`, and answer `404` otherwise (the same as for a missing id). Every query that returns or counts a user's pull requests must go through `PullRequestVisibility.For(userId)`: users with `ReviewerOnly` links see only the PRs they review. Scores are computed when read, with the user's settings from `ScoringSettingsService`, never stored.
 - In the Docker image the API serves the built frontend from `wwwroot` (`Web/WebAppExtensions.cs`), so app and API share one origin. Unknown `/api/*` paths must stay `404`, never `index.html`. In development Vite serves the frontend and proxies `/api`.

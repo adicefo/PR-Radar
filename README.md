@@ -211,6 +211,17 @@ Docker must be running: data and sync tests start a throwaway PostgreSQL 17 cont
 
 For the frontend, run `npm run lint` and `npm run typecheck` from `web/`.
 
+### Try it with demo data
+
+To try every scenario without setting up real repositories, run the API in demo mode:
+
+```bash
+dotnet run --project src/PrRadar.Api --launch-profile demo
+```
+
+You still sign in with GitHub, but you become **Demo User** (`demo-user`) and the API never calls GitHub. Instead it serves made-up data (`src/PrRadar.Api/GitHub/Demo/DemoGitHubScenario.cs`): your own repositories, and repositories at `acme` where you only review. Between them they cover every risk level, failing, timed-out, cancelled, running and missing CI, unresolved comments, stale drafts, a comment count that fails, and a repository GitHub answers 404 for. Two things change while the app runs: `payments-api` #43's CI fails 2 minutes after start, and #45 is merged after 5 minutes. Pull requests titled `HIDDEN` must never show up.
+
+Demo mode works only in the Development environment. It uses its own database, `prradar_demo`, which it creates and migrates on startup, so it never mixes with your real data. Restarting the API starts the scenario over. Demo links point to GitHub pages that don't exist.
 ### Run the whole app in Docker
 
 To try PR Radar without the .NET SDK or Node.js, build and run it as one container next to the database:
@@ -242,6 +253,8 @@ Open **http://localhost:8080**. The API serves the web app from the same address
 | `Sync:ManualSyncLimitScope` | What the manual sync limit counts: `User` (all of a user's syncs) or `UserAndRepo` (each repo separately) | `User` |
 | `ConnectionStrings:PrRadar` | PostgreSQL connection string | none |
 | `Database:MigrateOnStartup` | Apply pending database migrations before the app starts | `false` (`true` in the Docker image) |
+| `DemoGitHub:Enabled` | Serve made-up GitHub data instead of calling GitHub (Development only; see *Try it with demo data*) | `false` |
+| `DemoGitHub:DatabaseName` | The database demo mode uses instead of the one in the connection string | `prradar_demo` |
 
 In environment variables, replace `:` with `__`, for example `GitHub__ClientId` or `ConnectionStrings__PrRadar`.
 
