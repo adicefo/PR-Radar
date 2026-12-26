@@ -201,7 +201,8 @@ public static class DemoGitHubScenario
                 b.Pr(78, "HIDDEN: Update translations (you are not involved)", "ivy", created: Days(1), updated: Hours(5))
                     .With(files: [File("app/src/main/res/values-de/strings.xml", 40, 12)], reviews: [], checks: [], unresolved: 0),
             ],
-            ReviewedByDemoUser: []) { CommentCountFails = true };
+            ReviewedByDemoUser: [])
+        { CommentCountFails = true };
     }
 
     private static GitHubRepo Repo(long id, string owner, string name, string description, string? language, DateTimeOffset pushedAt) =>
