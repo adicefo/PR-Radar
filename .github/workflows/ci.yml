@@ -30,7 +30,7 @@ jobs:
           restore-keys: nuget-${{ runner.os }}-
 
       - run: dotnet restore
-      - run: dotnet format --verify-no-changes --no-restore   # style check; run `dotnet format` locally first
+      - run: dotnet format --verify-no-changes --no-restore --exclude src/PrRadar.Data/Migrations/   # style check; run `dotnet format` locally first
       - run: dotnet build --no-restore -c Release
 
       - name: Test
