@@ -129,6 +129,7 @@ pr-radar/
 ├── docs/
 ├── Dockerfile              # One image: builds the web app, serves it from the API
 ├── docker-compose.yml      # PostgreSQL, plus the whole app under the "app" profile
+├── render.yaml             # Render Blueprint for the hosted deploy (database on Neon)
 ├── PrRadar.sln
 └── README.md
 ```
@@ -238,6 +239,52 @@ To try PR Radar without the .NET SDK or Node.js, build and run it as one contain
 
 Open **http://localhost:8080**. The API serves the web app from the same address and creates or updates the database schema on startup (`Database:MigrateOnStartup` is on in the image). Without `--profile app`, `docker compose up -d` still starts only the database.
 
+## ☁️ Deploy to Render and Neon
+
+The same Docker image runs as a free [Render](https://render.com) web service, with the database on [Neon](https://neon.com). `render.yaml` describes the service.
+
+### 1. Create the database on Neon
+
+1. Create a project in the same region as the Render service. `render.yaml` uses Frankfurt, which is AWS `eu-central-1` on Neon.
+2. Open **Connect** and turn **Connection pooling off**. The direct host is the one without `-pooler`. A single small instance doesn't need the pooler, and migrations are simpler without it.
+3. Neon shows a `postgresql://` URL. Npgsql needs key=value format, so rewrite it like this:
+
+   ```text
+   Host=ep-xxx.eu-central-1.aws.neon.tech;Database=neondb;Username=neondb_owner;Password=<password>;SSL Mode=Require
+   ```
+
+You don't need to create any tables: the app applies the migrations when it starts.
+
+### 2. Create a GitHub OAuth App for production
+
+Choose the Render service name first: the URL is `https://<service>.onrender.com`, and `pr-radar` is the name in `render.yaml`. Then create a new OAuth App, keeping the local one, with:
+
+- **Homepage URL:** `https://<service>.onrender.com`
+- **Authorization callback URL:** `https://<service>.onrender.com/api/auth/callback/github`
+
+### 3. Create the service on Render
+
+1. Go to **New → Blueprint** and pick this repository.
+2. Enter the three secret values:
+   - `ConnectionStrings__PrRadar`: the string from step 1
+   - `GitHub__ClientId` and `GitHub__ClientSecret`: from step 2
+3. Deploy. The deploy goes live once `/api/health` reports the database as healthy.
+
+`render.yaml` also sets two values:
+
+- `PORT=8080`: the port the image listens on.
+- `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`: Render ends HTTPS at its proxy and passes plain HTTP to the container. This setting makes the app trust the proxy's `X-Forwarded-Proto` header, so the GitHub callback URL uses `https` and the sign-in cookie is marked `Secure`. Without it, sign-in breaks. Set it only behind a proxy, never in the Dockerfile.
+
+Pushes to `main` deploy automatically.
+
+### What to expect on the free plans
+
+- Render stops a free service after 15 minutes without traffic. The next visit takes about a minute to start it again.
+- The background sync runs only while the service is awake. It syncs every tracked repository when it starts, so the data is fresh once the page loads.
+- Neon suspends the database after 5 minutes idle and wakes it in well under a second.
+- Don't point an uptime pinger at `/api/health`. It queries the database, so the pings would keep Neon awake and use up its monthly compute hours.
+- All state lives in Neon, including the Data Protection keys that encrypt GitHub tokens, so a Render restart signs no one out.
+
 ## ⚙️ Configuration
 
 | Key | Description | Default |
@@ -255,6 +302,8 @@ Open **http://localhost:8080**. The API serves the web app from the same address
 | `Database:MigrateOnStartup` | Apply pending database migrations before the app starts | `false` (`true` in the Docker image) |
 | `DemoGitHub:Enabled` | Serve made-up GitHub data instead of calling GitHub (Development only; see *Try it with demo data*) | `false` |
 | `DemoGitHub:DatabaseName` | The database demo mode uses instead of the one in the connection string | `prradar_demo` |
+| `ASPNETCORE_FORWARDEDHEADERS_ENABLED` | Trust `X-Forwarded-Proto` and `X-Forwarded-For` from a TLS-terminating proxy. Turn it on behind Render or similar, never on a container exposed directly | `false` (`true` in `render.yaml`) |
+| `PORT` | The port Render forwards traffic to. It must match the port the image listens on | `8080` in `render.yaml` |
 
 In environment variables, replace `:` with `__`, for example `GitHub__ClientId` or `ConnectionStrings__PrRadar`.
 
