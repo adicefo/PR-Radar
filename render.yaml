@@ -1,0 +1,33 @@
+# Render Blueprint: PR Radar as one free Docker web service, with the database on Neon.
+# Render → New → Blueprint, pick this repository, then enter the values marked `sync: false` (they are never
+# committed). Setup steps, including the Neon connection string and the GitHub OAuth App: README, "Deploy to Render".
+services:
+  - type: web
+    name: pr-radar
+    runtime: docker
+    plan: free
+    # Keep it in the same region as the Neon project (Frankfurt = AWS eu-central-1): every request queries the database.
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./Dockerfile
+    # Includes the database check, so a deploy that cannot reach Neon never goes live.
+    healthCheckPath: /api/health
+    # Changes reach main only through pull requests, which CI checks.
+    autoDeployTrigger: commit
+    envVars:
+      # The image listens on 8080 (ASPNETCORE_HTTP_PORTS); Render's default would be 10000.
+      - key: PORT
+        value: "8080"
+      # Render ends HTTPS at its proxy and forwards plain HTTP. This makes the app trust X-Forwarded-Proto, so the
+      # GitHub callback URL is https and the sign-in cookie is Secure. Only behind a proxy: never in the Dockerfile.
+      - key: ASPNETCORE_FORWARDEDHEADERS_ENABLED
+        value: "true"
+      # Npgsql key=value format, Neon's direct (non-pooled) host:
+      # Host=ep-....eu-central-1.aws.neon.tech;Database=neondb;Username=...;Password=...;SSL Mode=Require
+      - key: ConnectionStrings__PrRadar
+        sync: false
+      # From a GitHub OAuth App whose callback is https://<service>.onrender.com/api/auth/callback/github
+      - key: GitHub__ClientId
+        sync: false
+      - key: GitHub__ClientSecret
+        sync: false
