@@ -12,8 +12,9 @@ services:
     dockerfilePath: ./Dockerfile
     # Includes the database check, so a deploy that cannot reach Neon never goes live.
     healthCheckPath: /api/health
-    # Changes reach main only through pull requests, which CI checks.
-    autoDeployTrigger: commit
+    # Deploy a new commit on main only after its GitHub checks pass (CI = .github/workflows/ci.yml). Render does
+    # not deploy when a check fails or when none ran, so a broken change never reaches users.
+    autoDeployTrigger: checksPass
     envVars:
       # The image listens on 8080 (ASPNETCORE_HTTP_PORTS); Render's default would be 10000.
       - key: PORT
