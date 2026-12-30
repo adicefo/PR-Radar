@@ -4,6 +4,8 @@
 
 **Know which pull requests need attention first.**
 
+**Live app: [pr-radar-8kn6.onrender.com](https://pr-radar-8kn6.onrender.com/)** (sign in with GitHub; the first visit after a quiet period takes about a minute, see [free plans](#what-to-expect-on-the-free-plans))
+
 PR Radar scores every open pull request for risk and staleness, then ranks them in a clean dashboard, so reviewers spend their time where it matters most.
 
 ![.NET](https://img.shields.io/badge/.NET-9-512BD4?logo=dotnet&logoColor=white)
@@ -257,10 +259,10 @@ You don't need to create any tables: the app applies the migrations when it star
 
 ### 2. Create a GitHub OAuth App for production
 
-Choose the Render service name first: the URL is `https://<service>.onrender.com`, and `pr-radar` is the name in `render.yaml`. Then create a new OAuth App, keeping the local one, with:
+Create a new OAuth App, keeping the local one. The live app runs at `https://pr-radar-8kn6.onrender.com` (Render adds the suffix to the service name `pr-radar`; a new service gets a different one), so use:
 
-- **Homepage URL:** `https://<service>.onrender.com`
-- **Authorization callback URL:** `https://<service>.onrender.com/api/auth/callback/github`
+- **Homepage URL:** `https://pr-radar-8kn6.onrender.com`
+- **Authorization callback URL:** `https://pr-radar-8kn6.onrender.com/api/auth/callback/github`
 
 ### 3. Create the service on Render
 
@@ -275,7 +277,24 @@ Choose the Render service name first: the URL is `https://<service>.onrender.com
 - `PORT=8080`: the port the image listens on.
 - `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`: Render ends HTTPS at its proxy and passes plain HTTP to the container. This setting makes the app trust the proxy's `X-Forwarded-Proto` header, so the GitHub callback URL uses `https` and the sign-in cookie is marked `Secure`. Without it, sign-in breaks. Set it only behind a proxy, never in the Dockerfile.
 
-Pushes to `main` deploy automatically.
+### Automatic deploys
+
+Building and deploying are two separate pipelines, each in its own file:
+
+| Pipeline | File | Job |
+|---|---|---|
+| **CI** | `.github/workflows/ci.yml` (GitHub Actions) | Format check, build and tests for the backend; lint, typecheck, tests and build for the frontend. Runs on every pull request to `main` and on every push to `main`. |
+| **Deploy** | `render.yaml` (Render Blueprint) | Describes the service, its settings and its secrets. `autoDeployTrigger: checksPass` makes Render deploy a new commit on `main` only after its GitHub checks pass. |
+
+What happens when a pull request is merged:
+
+1. The merge commit lands on `main`, and CI runs on it.
+2. When every check passes, Render builds the Docker image and swaps in the new version. New database migrations are applied on startup.
+3. If a check fails, Render does not deploy and the live app keeps running the previous version. Render also does not deploy when no check ran, which is why `ci.yml` runs on pushes to `main`.
+
+Deploy status, build logs and rollbacks are in the Render dashboard: open the service and use its **Events** tab (**Rollback** puts a previous deploy back). To redeploy without a code change, use **Manual Deploy**.
+
+Secrets (`ConnectionStrings__PrRadar`, `GitHub__ClientId`, `GitHub__ClientSecret`) are set once in Render and never appear in git or in GitHub Actions. Optionally, protect `main` under **Settings → Branches** so a pull request needs CI to pass before it can be merged.
 
 ### What to expect on the free plans
 
@@ -340,7 +359,7 @@ Enum values (risk level, signal, review state, check outcome) are sent as names,
 ## 🗺️ Roadmap
 
 - [x] Docker image and Compose setup
-- [ ] Deploy to a hosted environment
+- [x] Deploy to a hosted environment (Render and Neon)
 - [ ] GitHub webhooks for instant updates
 - [ ] Insights page: merged PRs per week, age distribution, largest PRs and reviewer load
 - [ ] Slack and email digest of high-risk PRs
@@ -350,12 +369,24 @@ Enum values (risk level, signal, review state, check outcome) are sent as names,
 
 ## 🤖 Build with Claude Code
 
-The repository ships with Claude Code helpers in `.claude/`:
+The repository ships with Claude Code helpers in `.claude/`. Subagents are started by Claude (or by name, for example "use the security-auditor"). Claude also starts them on its own where the description says "proactively". Skills are slash commands you type.
 
-| Component | Type | Purpose |
+**Subagents** (`.claude/agents/`)
+
+| Name | Access | Use it for |
 |---|---|---|
-| `/add-signal` | Skill | Scaffolds a scoring signal with tests and registration |
-| `scoring-reviewer` | Subagent (read-only) | Independently checks Core changes against project rules |
+| `pr-reviewer` | Read-only | General code review before opening or merging a pull request, and after finishing a feature or bug fix |
+| `scoring-reviewer` | Read-only | Checking changes to `PrRadar.Core` against the scoring rules (every signal has points and a reason, no hardcoded weights, no dependencies) |
+| `security-auditor` | Read-only | Looking for security problems in changes that touch sign-in, user input, secrets, configuration, dependencies or GitHub calls |
+| `test-writer` | Edits only `tests/` | Writing missing tests for new or changed code; never touches production code |
+
+**Skills** (`.claude/skills/`)
+
+| Name | How to run | Purpose |
+|---|---|---|
+| `/add-signal <name>` | You type it (Claude won't start it on its own) | Scaffolds a scoring signal in `PrRadar.Core` with tests and registration, following the existing signals |
+
+Project rules for Claude live in [`CLAUDE.md`](CLAUDE.md).
 
 ## 🤝 Contributing
 

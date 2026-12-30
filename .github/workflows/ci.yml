@@ -1,9 +1,11 @@
 name: CI
 
+# Build and test only. Deployment is described in render.yaml: Render deploys a commit on main once these checks pass.
 on:
   pull_request:
     branches: [main]
-  workflow_call:            # cd.yml reuse this file
+  push:
+    branches: [main]        # the merge commit gets its own run; Render waits for it before deploying
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
