@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http;
@@ -33,6 +34,25 @@ public sealed class GuestSessionRateLimitTests
         Assert.Equal("address:203.0.113.7", GuestSessionRateLimit.GetPartition("203.0.113.7", Options).PartitionKey);
         Assert.Equal("address:198.51.100.1", GuestSessionRateLimit.GetPartition("198.51.100.1", Options).PartitionKey);
         Assert.Equal("address:unknown", GuestSessionRateLimit.GetPartition(null, Options).PartitionKey);
+    }
+
+    [Theory]
+    [InlineData("203.0.113.7", "203.0.113.7")]
+    [InlineData("::ffff:203.0.113.7", "203.0.113.7")]
+    [InlineData("2001:db8:aaaa:bbbb:1:2:3:4", "2001:db8:aaaa:bbbb::/64")]
+    [InlineData("2001:db8:aaaa:bbbb:ffff:ffff:ffff:ffff", "2001:db8:aaaa:bbbb::/64")]
+    public void Addresses_in_one_ipv6_64_block_share_a_limit_and_ipv4_is_used_as_it_is(string address, string expected)
+    {
+        Assert.Equal(expected, GuestSessionRateLimit.Normalize(IPAddress.Parse(address)));
+    }
+
+    [Fact]
+    public void Different_ipv6_64_blocks_have_different_limits_and_a_missing_address_has_none()
+    {
+        Assert.NotEqual(
+            GuestSessionRateLimit.Normalize(IPAddress.Parse("2001:db8:aaaa:bbbb::1")),
+            GuestSessionRateLimit.Normalize(IPAddress.Parse("2001:db8:aaaa:bbbc::1")));
+        Assert.Null(GuestSessionRateLimit.Normalize(null));
     }
 
     [Fact]

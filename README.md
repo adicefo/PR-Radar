@@ -235,7 +235,7 @@ With `GuestDemo:Enabled` on (the live app, and the `http` launch profile locally
 - A guest's stored token is a fixed demo value. `GuestDemoGitHubApi` answers calls made with it from the demo scenario and sends every other call to GitHub, so a guest never reaches GitHub and a real token never reaches the demo data.
 - Demo ids are negative and GitHub's are positive, so demo rows share the database with real ones without ever matching them.
 - A guest is deleted when they sign out, or after `GuestDemo:SessionHours` by a cleanup job. Their cookie expires at the same moment.
-- One IP address can start `GuestDemo:SessionsPerHourPerAddress` guest sessions per hour.
+- One IP address can start `GuestDemo:SessionsPerHourPerAddress` guest sessions per hour (an IPv6 address counts as its whole /64 block), and at most `GuestDemo:MaxActiveGuests` guests exist at once; past that, starting a demo answers `503` until guests end or expire.
 
 Unlike demo mode, the guest demo works in any environment and next to real users.
 ### Run the whole app in Docker
@@ -336,6 +336,7 @@ Secrets (`ConnectionStrings__PrRadar`, `GitHub__ClientId`, `GitHub__ClientSecret
 | `GuestDemo:Enabled` | Show **Try the demo** on the sign-in page: guest sessions on made-up data, next to real users (see *Guest demo*) | `false` (`true` in `render.yaml`) |
 | `GuestDemo:SessionHours` | How long a guest session lasts before the guest is deleted (1 to 168) | `24` |
 | `GuestDemo:SessionsPerHourPerAddress` | Guest sessions one IP address may start per hour (1 to 1000) | `10` |
+| `GuestDemo:MaxActiveGuests` | Guests that may exist at once; past it, a new guest is refused with `503` (1 to 100000) | `200` |
 | `DemoGitHub:DatabaseName` | The database demo mode uses instead of the one in the connection string | `prradar_demo` |
 | `ASPNETCORE_FORWARDEDHEADERS_ENABLED` | Trust `X-Forwarded-Proto` and `X-Forwarded-For` from a TLS-terminating proxy. Turn it on behind Render or similar, never on a container exposed directly | `false` (`true` in `render.yaml`) |
 | `PORT` | The port Render forwards traffic to. It must match the port the image listens on | `8080` in `render.yaml` |
@@ -352,7 +353,7 @@ Scoring settings (signal weights, risk thresholds, days before a PR counts as st
 | `GET` | `/api/auth/me` | The signed-in user (with `isGuest`), or `401` |
 | `POST` | `/api/auth/logout` | Signs out; a guest is deleted |
 | `GET` | `/api/auth/demo` | Whether the guest demo is on, and how many hours a session lasts |
-| `POST` | `/api/auth/demo` | Signs in as a new guest on made-up data (`404` while the guest demo is off; `429` with `Retry-After` past the per-address limit; does nothing if already signed in) |
+| `POST` | `/api/auth/demo` | Signs in as a new guest on made-up data (`404` while the guest demo is off; `429` with `Retry-After` past the per-address limit; `503` while the guest cap is reached; does nothing if already signed in) |
 | `GET` | `/api/repos` | Repositories the signed-in user belongs to (`isMember`) or reviews in (`isReviewer`) (from GitHub, cached for 2 minutes) |
 | `GET` | `/api/repos/tracked` | Repositories you track, with open PR count and last sync time or error |
 | `POST` | `/api/repos/{owner}/{name}/sync` | Track the repository and refresh its PRs now (`404` if you can't see it; `429` with `Retry-After` while GitHub rate limits your token or you exceed the manual sync limit) |

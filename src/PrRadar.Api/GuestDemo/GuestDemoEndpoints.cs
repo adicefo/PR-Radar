@@ -38,9 +38,10 @@ public static class GuestDemoEndpoints
 
     /// <summary>
     /// Signs the visitor in as a new guest. 404 while the guest demo is off. Someone already signed in keeps their
-    /// session, so a cross-site form post can never swap a real user's session for a guest one.
+    /// session, so a cross-site form post can never swap a real user's session for a guest one. 503 while
+    /// <see cref="GuestDemoOptions.MaxActiveGuests"/> guests exist.
     /// </summary>
-    private static async Task<Results<NoContent, NotFound>> StartSessionAsync(
+    private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> StartSessionAsync(
         HttpContext httpContext,
         ClaimsPrincipal principal,
         GuestDemoService guests,
@@ -57,7 +58,18 @@ public static class GuestDemoEndpoints
             return TypedResults.NoContent();
         }
 
-        var session = await guests.StartAsync(cancellationToken);
+        GuestSession session;
+        try
+        {
+            session = await guests.StartAsync(cancellationToken);
+        }
+        catch (GuestDemoFullException)
+        {
+            // The web app shows this title as is.
+            return TypedResults.Problem(
+                title: "The demo is busy right now. Try again in a little while, or sign in with GitHub.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
 
         var identity = new ClaimsIdentity(
             [

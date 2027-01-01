@@ -125,7 +125,36 @@ public sealed class GuestDemoServiceTests(PostgresFixture postgres) : IAsyncLife
         Assert.DoesNotContain(expired.UserId, await check.TrackedRepositoryUsers.Select(t => t.UserId).ToListAsync());
     }
 
-    private GuestDemoService CreateService()
+    [Fact]
+    public async Task Refuses_a_new_guest_when_the_cap_is_reached_and_accepts_one_again_after_a_guest_leaves()
+    {
+        var first = await CreateService(maxActiveGuests: 2).StartAsync(CancellationToken.None);
+        await CreateService(maxActiveGuests: 2).StartAsync(CancellationToken.None);
+
+        await Assert.ThrowsAsync<GuestDemoFullException>(() =>
+            CreateService(maxActiveGuests: 2).StartAsync(CancellationToken.None));
+        await using (var db = Db())
+        {
+            Assert.Equal(2, await db.Users.CountAsync(u => u.IsGuest));
+        }
+
+        await CreateService().EndAsync(first.UserId, CancellationToken.None);
+
+        await CreateService(maxActiveGuests: 2).StartAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Real_users_do_not_count_towards_the_guest_cap()
+    {
+        await using (var db = Db())
+        {
+            await TestData.AddUserAsync(db, "real-person");
+        }
+
+        await CreateService(maxActiveGuests: 1).StartAsync(CancellationToken.None);
+    }
+
+    private GuestDemoService CreateService(int maxActiveGuests = 200)
     {
         var db = Db();
         serviceContexts.Add(db);
@@ -147,7 +176,7 @@ public sealed class GuestDemoServiceTests(PostgresFixture postgres) : IAsyncLife
             sync,
             demo,
             time,
-            Options.Create(new GuestDemoOptions { Enabled = true }),
+            Options.Create(new GuestDemoOptions { Enabled = true, MaxActiveGuests = maxActiveGuests }),
             NullLogger<GuestDemoService>.Instance);
     }
 

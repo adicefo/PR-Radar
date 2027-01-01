@@ -20,5 +20,12 @@ public sealed class GuestDemoOptions
     [Range(1, 1000, ErrorMessage = "GuestDemo:SessionsPerHourPerAddress must be between 1 and 1000.")]
     public int SessionsPerHourPerAddress { get; set; } = 10;
 
+    /// <summary>
+    /// Guests that may exist at once, across all addresses. Bounds the users table and the work guests cause, however
+    /// many addresses an attacker has. A new guest is refused while this many exist.
+    /// </summary>
+    [Range(1, 100_000, ErrorMessage = "GuestDemo:MaxActiveGuests must be between 1 and 100000.")]
+    public int MaxActiveGuests { get; set; } = 200;
+
     public TimeSpan SessionLength => TimeSpan.FromHours(SessionHours);
 }

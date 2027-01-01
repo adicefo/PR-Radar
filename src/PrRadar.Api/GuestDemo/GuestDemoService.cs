@@ -24,8 +24,18 @@ public sealed class GuestDemoService(
     ILogger<GuestDemoService> logger)
 {
     /// <summary>Creates a guest who already tracks the demo repositories, so their first page is full.</summary>
+    /// <exception cref="GuestDemoFullException">
+    /// <see cref="GuestDemoOptions.MaxActiveGuests"/> guests exist. The check and the insert are not atomic, so
+    /// simultaneous requests can overshoot the cap by a few; the cap is a bound, not an exact count.
+    /// </exception>
     public async Task<GuestSession> StartAsync(CancellationToken cancellationToken)
     {
+        if (await db.Users.CountAsync(u => u.IsGuest, cancellationToken) >= options.Value.MaxActiveGuests)
+        {
+            logger.LogWarning("Refusing a new guest demo session: {Max} guests already exist", options.Value.MaxActiveGuests);
+            throw new GuestDemoFullException();
+        }
+
         var now = timeProvider.GetUtcNow();
         var guest = new User
         {
