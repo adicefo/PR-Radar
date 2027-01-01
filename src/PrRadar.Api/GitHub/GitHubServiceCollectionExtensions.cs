@@ -7,13 +7,18 @@ public static class GitHubServiceCollectionExtensions
     /// <param name="useDemoData">Serve <see cref="DemoGitHubScenario"/> instead of calling GitHub (demo mode).</param>
     public static IServiceCollection AddGitHubApi(this IServiceCollection services, bool useDemoData = false)
     {
+        services.AddSingleton<DemoGitHubApi>();
         if (useDemoData)
         {
-            services.AddSingleton<IGitHubApi, DemoGitHubApi>();
+            services.AddSingleton<IGitHubApi>(sp => sp.GetRequiredService<DemoGitHubApi>());
         }
         else
         {
-            services.AddSingleton<IGitHubApi, OctokitGitHubApi>();
+            // Real GitHub, except for guest demo users, whose calls are answered from the demo data.
+            services.AddSingleton<OctokitGitHubApi>();
+            services.AddSingleton<IGitHubApi>(sp => new GuestDemoGitHubApi(
+                sp.GetRequiredService<OctokitGitHubApi>(),
+                sp.GetRequiredService<DemoGitHubApi>()));
         }
 
         services.AddExceptionHandler<GitHubExceptionHandler>();

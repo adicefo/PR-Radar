@@ -420,6 +420,9 @@ namespace PrRadar.Data.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
 
+                    b.Property<bool>("IsGuest")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset>("LastLoginAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -433,6 +436,9 @@ namespace PrRadar.Data.Migrations
                         .HasColumnType("character varying(255)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt")
+                        .HasFilter("\"IsGuest\"");
 
                     b.HasIndex("GitHubId")
                         .IsUnique();

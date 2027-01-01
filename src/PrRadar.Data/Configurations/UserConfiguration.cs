@@ -10,6 +10,9 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
     {
         builder.HasIndex(u => u.GitHubId).IsUnique();
 
+        // Only guests are ever looked up by creation time, to delete expired ones.
+        builder.HasIndex(u => u.CreatedAt).HasFilter("\"IsGuest\"");
+
         builder.Property(u => u.Login).HasMaxLength(39);
         builder.Property(u => u.Name).HasMaxLength(255);
         builder.Property(u => u.AvatarUrl).HasMaxLength(2048);

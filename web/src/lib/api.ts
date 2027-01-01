@@ -153,6 +153,8 @@ export interface CurrentUser {
   login: string
   name: string | null
   avatarUrl: string | null
+  /** A guest trying the demo on made-up data, not signed in with GitHub. */
+  isGuest: boolean
 }
 
 /** Full-page navigation target that starts GitHub sign-in. Not for fetch. */
@@ -172,11 +174,37 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     login: readString(body, 'login'),
     name: readOptionalString(body, 'name'),
     avatarUrl: readOptionalString(body, 'avatarUrl'),
+    isGuest: readBoolean(body, 'isGuest'),
   }
 }
 
 export async function logout(): Promise<void> {
   const path = '/api/auth/logout'
+  const { response, body } = await send(path, { method: 'POST' })
+  if (!response.ok) throw toApiError(path, response, body)
+}
+
+export interface GuestDemoStatus {
+  enabled: boolean
+  sessionHours: number
+}
+
+/** Whether visitors can try the demo without GitHub. */
+export async function getGuestDemoStatus(): Promise<GuestDemoStatus> {
+  const path = '/api/auth/demo'
+  const { response, body } = await send(path)
+  if (!response.ok) throw toApiError(path, response, body)
+  if (!isRecord(body)) throw new ApiError(0, 'Unexpected guest demo response')
+
+  return {
+    enabled: readBoolean(body, 'enabled'),
+    sessionHours: readNumber(body, 'sessionHours'),
+  }
+}
+
+/** Signs in as a new guest on made-up data. 429 with a readable title when too many were started. */
+export async function startGuestDemo(): Promise<void> {
+  const path = '/api/auth/demo'
   const { response, body } = await send(path, { method: 'POST' })
   if (!response.ok) throw toApiError(path, response, body)
 }

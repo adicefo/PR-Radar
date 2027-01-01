@@ -6,12 +6,16 @@ namespace PrRadar.Api.GitHub.Demo;
 /// The made-up GitHub that demo mode shows: one case per feature to try by hand. Times are relative to when the
 /// app started, and two things change while it runs: payments-api #43's CI finishes (and fails) after
 /// <see cref="CiFinishesAfter"/>, and #45 is merged after <see cref="MergeAfter"/>.
+/// <para>
+/// Every id is negative. GitHub's ids are positive, so demo rows can share a database with real ones (guest demo)
+/// without ever matching a real user, repository or pull request.
+/// </para>
 /// </summary>
 public static class DemoGitHubScenario
 {
     public const string Login = "demo-user";
 
-    public static readonly GitHubUser User = new(990_000_001, Login, "Demo User", null);
+    public static readonly GitHubUser User = new(-990_000_001, Login, "Demo User", null);
 
     public static readonly TimeSpan CiFinishesAfter = TimeSpan.FromMinutes(2);
 
@@ -24,13 +28,13 @@ public static class DemoGitHubScenario
         Platform(start),
         MobileApp(start),
         new DemoRepository(
-            Repo(990_005, Login, "legacy-billing", "Old billing service. GitHub answers 404 for it.", "Java", start.AddDays(-200)),
+            Repo(-990_005, Login, "legacy-billing", "Old billing service. GitHub answers 404 for it.", "Java", start.AddDays(-200)),
             IsMember: true,
             IsReviewing: false,
             PullRequests: [],
             ReviewedByDemoUser: []) { NotFound = true },
         new DemoRepository(
-            Repo(990_006, Login, "empty-sandbox", "No pull requests at all.", null, start.AddDays(-30)),
+            Repo(-990_006, Login, "empty-sandbox", "No pull requests at all.", null, start.AddDays(-30)),
             IsMember: true,
             IsReviewing: false,
             PullRequests: [],
@@ -40,7 +44,7 @@ public static class DemoGitHubScenario
     /// <summary>Your own repository: high, medium and low risk, every CI state, comments, a stale draft.</summary>
     private static DemoRepository PaymentsApi(DateTimeOffset start)
     {
-        var repo = Repo(990_001, Login, "payments-api", "Payments backend. Every risk level and CI state.", "C#", start.AddHours(-1));
+        var repo = Repo(-990_001, Login, "payments-api", "Payments backend. Every risk level and CI state.", "C#", start.AddHours(-1));
         var b = new Builder(repo, start);
         return new DemoRepository(
             repo,
@@ -104,7 +108,7 @@ public static class DemoGitHubScenario
     /// <summary>Your own repository: a CI chip alone, a comment chip alone, no CI at all, no chips.</summary>
     private static DemoRepository WebDashboard(DateTimeOffset start)
     {
-        var repo = Repo(990_002, Login, "web-dashboard", "Frontend. Chips one at a time.", "TypeScript", start.AddDays(-1));
+        var repo = Repo(-990_002, Login, "web-dashboard", "Frontend. Chips one at a time.", "TypeScript", start.AddDays(-1));
         var b = new Builder(repo, start);
         return new DemoRepository(
             repo,
@@ -144,7 +148,7 @@ public static class DemoGitHubScenario
     /// </summary>
     private static DemoRepository Platform(DateTimeOffset start)
     {
-        var repo = Repo(990_003, "acme", "platform", "You only review here.", "Go", start.AddHours(-3));
+        var repo = Repo(-990_003, "acme", "platform", "You only review here.", "Go", start.AddHours(-3));
         var b = new Builder(repo, start);
         return new DemoRepository(
             repo,
@@ -185,7 +189,7 @@ public static class DemoGitHubScenario
     /// <summary>A repository you review in where counting comments fails, so the count is never known.</summary>
     private static DemoRepository MobileApp(DateTimeOffset start)
     {
-        var repo = Repo(990_004, "acme", "mobile-app", "You only review here. Comment counts fail.", "Kotlin", start.AddDays(-2));
+        var repo = Repo(-990_004, "acme", "mobile-app", "You only review here. Comment counts fail.", "Kotlin", start.AddDays(-2));
         var b = new Builder(repo, start);
         return new DemoRepository(
             repo,
@@ -229,6 +233,7 @@ public static class DemoGitHubScenario
     /// <summary>Makes pull requests for one repository; times are how long before the app started.</summary>
     private sealed class Builder(GitHubRepo repo, DateTimeOffset start)
     {
+        // Repository ids are negative, so pull request and review ids count down from them and stay negative too.
         private long nextReviewId = repo.Id * 1000;
 
         public PullRequestDraft Pr(
@@ -240,7 +245,7 @@ public static class DemoGitHubScenario
             IReadOnlyList<string>? requested = null,
             IReadOnlyList<string>? teams = null,
             bool draft = false) => new(new GitHubPullRequest(
-                repo.Id * 1000 + number,
+                repo.Id * 1000 - number,
                 number,
                 title,
                 author,
@@ -249,7 +254,7 @@ public static class DemoGitHubScenario
                 $"{repo.HtmlUrl}/pull/{number}",
                 repo.DefaultBranch,
                 $"feature/pr-{number}",
-                $"{repo.Id:x8}{number:x8}".PadRight(40, '0'),
+                $"{-repo.Id:x8}{number:x8}".PadRight(40, '0'),
                 start - created,
                 start - updated,
                 requested ?? [],
@@ -257,7 +262,7 @@ public static class DemoGitHubScenario
                 []));
 
         public GitHubReview Review(string reviewer, ReviewState state, TimeSpan ago) =>
-            new(++nextReviewId, reviewer, state, start - ago);
+            new(--nextReviewId, reviewer, state, start - ago);
     }
 
     private sealed record PullRequestDraft(GitHubPullRequest PullRequest)

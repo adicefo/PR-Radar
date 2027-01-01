@@ -1,11 +1,17 @@
 namespace PrRadar.Api.GitHub.Demo;
 
 /// <summary>
-/// Answers every GitHub call from <see cref="DemoGitHubScenario"/> instead of calling GitHub. Whoever signs in
-/// becomes the demo user; their real token is never used. Registered only in demo mode.
+/// Answers every GitHub call from <see cref="DemoGitHubScenario"/> instead of calling GitHub. In demo mode it
+/// replaces GitHub for everyone: whoever signs in becomes the demo user and their real token is never used. Otherwise
+/// <see cref="GuestDemoGitHubApi"/> sends it only the calls made with <see cref="AccessToken"/>, the guest token.
 /// </summary>
 public sealed class DemoGitHubApi : IGitHubApi
 {
+    /// <summary>
+    /// The token stored for guest demo users. GitHub's tokens start with a "gh" prefix, so no real token can equal it.
+    /// </summary>
+    public const string AccessToken = "prradar-guest-demo";
+
     private readonly TimeProvider timeProvider;
     private readonly IReadOnlyList<DemoRepository> repositories;
 
@@ -14,6 +20,13 @@ public sealed class DemoGitHubApi : IGitHubApi
         this.timeProvider = timeProvider;
         repositories = DemoGitHubScenario.Create(timeProvider.GetUtcNow());
     }
+
+    /// <summary>
+    /// The repositories a new guest starts out tracking: every one with pull requests that GitHub can find. The rest
+    /// (empty, or answering 404) stay in the picker to try by hand.
+    /// </summary>
+    public IReadOnlyList<GitHubRepo> StarterRepositories =>
+        repositories.Where(r => !r.NotFound && r.PullRequests.Count > 0).Select(r => r.Repo).ToList();
 
     private DateTimeOffset Now => timeProvider.GetUtcNow();
 

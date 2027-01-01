@@ -11,4 +11,8 @@ public static class ClaimsPrincipalExtensions
         var value = principal.FindFirstValue(PrRadarClaimTypes.UserId);
         return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0 ? id : null;
     }
+
+    /// <summary>Whether this is a guest demo session. Saves a database lookup where only guests need one.</summary>
+    public static bool IsGuest(this ClaimsPrincipal principal) =>
+        principal.HasClaim(PrRadarClaimTypes.Guest, "true");
 }

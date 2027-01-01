@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router'
 import {
   getCurrentUser,
   getDefaultSettings,
+  getGuestDemoStatus,
   getHealth,
   getPullRequest,
   getRepoPullRequests,
@@ -11,6 +12,7 @@ import {
   getTrackedRepos,
   logout,
   saveSettings,
+  startGuestDemo,
   syncRepo,
 } from '@/lib/api'
 
@@ -18,6 +20,7 @@ import {
 // must not refetch the repo picker list, which calls GitHub.
 export const queryKeys = {
   currentUser: ['auth', 'me'] as const,
+  guestDemo: ['auth', 'demo'] as const,
   health: ['health'] as const,
   repos: ['repos'] as const,
   trackedRepos: ['tracked-repos'] as const,
@@ -37,6 +40,25 @@ export function useCurrentUser() {
     queryKey: queryKeys.currentUser,
     queryFn: getCurrentUser,
     staleTime: 5 * 60_000,
+  })
+}
+
+/** Whether the guest demo is on. It changes only with a deploy, so it is fetched once. */
+export function useGuestDemoStatus() {
+  return useQuery({
+    queryKey: queryKeys.guestDemo,
+    queryFn: getGuestDemoStatus,
+    staleTime: Infinity,
+  })
+}
+
+/** Signs in as a guest, then refetches the current user, which takes the visitor into the app. */
+export function useStartGuestDemo() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: startGuestDemo,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.currentUser }),
   })
 }
 
