@@ -38,7 +38,8 @@ public static class GuestDemoEndpoints
 
     /// <summary>
     /// Signs the visitor in as a new guest. 404 while the guest demo is off. Someone already signed in keeps their
-    /// session, so a cross-site form post can never swap a real user's session for a guest one. 503 while
+    /// session (a guest's too, while their guest still exists), so a cross-site form post can never swap a real user's
+    /// session for a guest one. 503 while
     /// <see cref="GuestDemoOptions.MaxActiveGuests"/> guests exist.
     /// </summary>
     private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> StartSessionAsync(
@@ -53,7 +54,10 @@ public static class GuestDemoEndpoints
             return TypedResults.NotFound();
         }
 
-        if (principal.GetUserId() is not null)
+        // A guest's cookie can outlive the guest (database reset, cleanup), so a guest is only "already signed in" if
+        // their row still exists. Otherwise they get a new session, replacing the stale cookie.
+        if (principal.GetUserId() is { } userId
+            && (!principal.IsGuest() || await guests.IsActiveGuestAsync(userId, cancellationToken)))
         {
             return TypedResults.NoContent();
         }

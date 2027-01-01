@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using PrRadar.Api.GitHub;
 using PrRadar.Api.GitHub.Demo;
 using PrRadar.Api.GuestDemo;
 using PrRadar.Api.Repos;
@@ -154,7 +155,24 @@ public sealed class GuestDemoServiceTests(PostgresFixture postgres) : IAsyncLife
         await CreateService(maxActiveGuests: 1).StartAsync(CancellationToken.None);
     }
 
-    private GuestDemoService CreateService(int maxActiveGuests = 200)
+    [Fact]
+    public async Task A_failed_start_deletes_the_new_guest_so_it_does_not_count_towards_the_cap()
+    {
+        // Rate limit the ids the new guest can get, so tracking the demo repositories throws after the guest was saved.
+        var gate = new GitHubRateLimitGate(time);
+        for (var id = 1; id <= 10; id++)
+        {
+            gate.Block(id, Start.AddHours(1));
+        }
+
+        await Assert.ThrowsAsync<GitHubRateLimitException>(() =>
+            CreateService(gate: gate).StartAsync(CancellationToken.None));
+
+        await using var db = Db();
+        Assert.Equal(0, await db.Users.CountAsync(u => u.IsGuest));
+    }
+
+    private GuestDemoService CreateService(int maxActiveGuests = 200, GitHubRateLimitGate? gate = null)
     {
         var db = Db();
         serviceContexts.Add(db);
@@ -165,7 +183,7 @@ public sealed class GuestDemoServiceTests(PostgresFixture postgres) : IAsyncLife
             router,
             tokens,
             new RepoService(router, tokens, repoCache, NullLogger<RepoService>.Instance),
-            new GitHubRateLimitGate(time),
+            gate ?? new GitHubRateLimitGate(time),
             new RepositorySyncLocks(),
             time,
             Options.Create(new SyncOptions()),

@@ -57,3 +57,6 @@ app.MapWebAppFallback();
 
 await app.MigrateDatabaseIfEnabledAsync();
 await app.RunAsync();
+
+// Lets the tests start the whole app in memory (WebApplicationFactory<Program>).
+public partial class Program;
