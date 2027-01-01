@@ -1,6 +1,7 @@
 import { LogOut, Radar, SlidersHorizontal } from 'lucide-react'
 import { Link, NavLink } from 'react-router'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import type { CurrentUser } from '@/lib/api'
 import { initials } from '@/lib/format'
@@ -32,6 +33,7 @@ export function AppHeader({ user }: { user: CurrentUser }) {
               <AvatarFallback className="text-xs">{initials(displayName)}</AvatarFallback>
             </Avatar>
             <span className="hidden text-sm sm:inline">{displayName}</span>
+            {user.isGuest && <Badge variant="secondary">Demo</Badge>}
           </div>
           <Button
             variant="ghost"

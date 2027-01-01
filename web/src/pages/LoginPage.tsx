@@ -1,4 +1,4 @@
-import { CircleAlert, Loader2, LogIn, Radar } from 'lucide-react'
+import { CircleAlert, Loader2, LogIn, Radar, Sparkles } from 'lucide-react'
 import { Navigate, useLocation, useSearchParams } from 'react-router'
 import { FullPageStatus } from '@/components/FullPageStatus'
 import { ServiceUnavailable } from '@/components/ServiceUnavailable'
@@ -6,7 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { loginUrl } from '@/lib/api'
-import { useCurrentUser, useHealth } from '@/lib/queries'
+import { useCurrentUser, useGuestDemoStatus, useHealth, useStartGuestDemo } from '@/lib/queries'
 
 const DEFAULT_DESTINATION = '/repos'
 
@@ -23,6 +23,9 @@ export function LoginPage() {
   const currentUser = useCurrentUser()
   // Signed-out visitors get a 401 even when the database is down, so check it before offering sign-in.
   const health = useHealth()
+  // Optional: if this fails, the page still offers GitHub sign-in, just without the demo.
+  const guestDemo = useGuestDemoStatus()
+  const startDemo = useStartGuestDemo()
   const location = useLocation()
   const [searchParams] = useSearchParams()
   const destination = readDestination(location.state)
@@ -76,6 +79,38 @@ export function LoginPage() {
               Sign in with GitHub
             </a>
           </Button>
+
+          {guestDemo.data?.enabled && (
+            <>
+              <div className="flex items-center gap-3 text-xs text-muted-foreground" aria-hidden>
+                <span className="h-px flex-1 bg-border" />
+                or
+                <span className="h-px flex-1 bg-border" />
+              </div>
+
+              {startDemo.isError && (
+                <Alert variant="destructive">
+                  <CircleAlert aria-hidden />
+                  <AlertTitle>The demo didn't start</AlertTitle>
+                  <AlertDescription>{startDemo.error.message}</AlertDescription>
+                </Alert>
+              )}
+
+              <Button
+                variant="outline"
+                size="lg"
+                className="w-full"
+                onClick={() => startDemo.mutate()}
+                disabled={startDemo.isPending}
+              >
+                {startDemo.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Sparkles aria-hidden />}
+                {startDemo.isPending ? 'Starting the demo…' : 'Try the demo'}
+              </Button>
+              <p className="text-center text-xs text-muted-foreground">
+                No GitHub account needed. Explore made-up repositories for {guestDemo.data.sessionHours} hours.
+              </p>
+            </>
+          )}
         </CardContent>
 
         <CardFooter>

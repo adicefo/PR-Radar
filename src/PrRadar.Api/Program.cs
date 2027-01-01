@@ -4,6 +4,7 @@ using PrRadar.Api.Database;
 using PrRadar.Api.Endpoints;
 using PrRadar.Api.GitHub;
 using PrRadar.Api.GitHub.Demo;
+using PrRadar.Api.GuestDemo;
 using PrRadar.Api.Pulls;
 using PrRadar.Api.Repos;
 using PrRadar.Api.Settings;
@@ -30,6 +31,7 @@ builder.Services.AddRepos();
 builder.Services.AddPullRequestSync(builder.Configuration);
 builder.Services.AddScoringSettings();
 builder.Services.AddPullRequests();
+builder.Services.AddGuestDemo(builder.Configuration);
 builder.Services.AddHealthChecks().AddDbContextCheck<PrRadarDbContext>("database");
 
 var app = builder.Build();
@@ -47,6 +49,7 @@ app.UseRateLimiter(); // after sign-in, so limits are per user
 
 app.MapHealthEndpoints();
 app.MapAuthEndpoints();
+app.MapGuestDemoEndpoints();
 app.MapRepoEndpoints();
 app.MapPullRequestEndpoints();
 app.MapSettingsEndpoints();

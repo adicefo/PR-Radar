@@ -4,7 +4,7 @@
 
 **Know which pull requests need attention first.**
 
-**Live app: [pr-radar-8kn6.onrender.com](https://pr-radar-8kn6.onrender.com/)** (sign in with GitHub; the first visit after a quiet period takes about a minute, see [free plans](#what-to-expect-on-the-free-plans))
+**Live app: [pr-radar-8kn6.onrender.com](https://pr-radar-8kn6.onrender.com/)** (choose **Try the demo** to explore made-up data without a GitHub account, or sign in with GitHub; the first visit after a quiet period takes about a minute, see [free plans](#what-to-expect-on-the-free-plans))
 
 PR Radar scores every open pull request for risk and staleness, then ranks them in a clean dashboard, so reviewers spend their time where it matters most.
 
@@ -39,6 +39,7 @@ It reads your repository through the GitHub API, evaluates each open PR against 
 - **PR detail drawer**: score breakdown, flagged files and a review timeline in one place.
 - **Tunable weights**: adjust how much each signal matters from the settings page.
 - **GitHub sign-in**: works with your own repositories, including private ones you grant access to.
+- **Try the demo without GitHub**: one click gives you a short-lived guest account on made-up repositories, with every feature working, including settings.
 - **Background sync**: PR data is cached locally and refreshed on a schedule, so the UI is fast and API limits stay low.
 - **One Docker image**: the API serves the built web app, and applies database migrations on startup.
 
@@ -64,7 +65,7 @@ Scoring lives in a dedicated, dependency-free library (`PrRadar.Core`) as pure f
 
 | Screen | Description |
 |---|---|
-| **Sign in** | One-click "Sign in with GitHub". |
+| **Sign in** | One-click "Sign in with GitHub", or "Try the demo" for a guest session on made-up data. |
 | **Repo picker** | Searchable list of your repositories and the ones you review in, with an All / Mine / Reviewing filter. |
 | **Dashboard** | A risk split and a "what's driving risk" chart above a ranked PR table, with filters for text (title, author, number, label), risk level, flagging signal and drafts. Filters live in the URL, so a filtered view can be shared. |
 | **PR drawer** | Score breakdown per signal, changed files with risky ones flagged, review timeline, CI checks, and a link to GitHub. Opens from the table and can be linked with `?pr=<id>`. |
@@ -225,6 +226,18 @@ dotnet run --project src/PrRadar.Api --launch-profile demo
 You still sign in with GitHub, but you become **Demo User** (`demo-user`) and the API never calls GitHub. Instead it serves made-up data (`src/PrRadar.Api/GitHub/Demo/DemoGitHubScenario.cs`): your own repositories, and repositories at `acme` where you only review. Between them they cover every risk level, failing, timed-out, cancelled, running and missing CI, unresolved comments, stale drafts, a comment count that fails, and a repository GitHub answers 404 for. Two things change while the app runs: `payments-api` #43's CI fails 2 minutes after start, and #45 is merged after 5 minutes. Pull requests titled `HIDDEN` must never show up.
 
 Demo mode works only in the Development environment. It uses its own database, `prradar_demo`, which it creates and migrates on startup, so it never mixes with your real data. Restarting the API starts the scenario over. Demo links point to GitHub pages that don't exist.
+
+### Guest demo
+
+With `GuestDemo:Enabled` on (the live app, and the `http` launch profile locally), the sign-in page also offers **Try the demo**. It needs no GitHub account:
+
+- Each visitor gets their own guest user (`IsGuest`), already tracking the demo repositories that have pull requests. Settings, tracking and syncing all work as for a real user.
+- A guest's stored token is a fixed demo value. `GuestDemoGitHubApi` answers calls made with it from the demo scenario and sends every other call to GitHub, so a guest never reaches GitHub and a real token never reaches the demo data.
+- Demo ids are negative and GitHub's are positive, so demo rows share the database with real ones without ever matching them.
+- A guest is deleted when they sign out, or after `GuestDemo:SessionHours` by a cleanup job. Their cookie expires at the same moment.
+- One IP address can start `GuestDemo:SessionsPerHourPerAddress` guest sessions per hour.
+
+Unlike demo mode, the guest demo works in any environment and next to real users.
 ### Run the whole app in Docker
 
 To try PR Radar without the .NET SDK or Node.js, build and run it as one container next to the database:
@@ -320,6 +333,9 @@ Secrets (`ConnectionStrings__PrRadar`, `GitHub__ClientId`, `GitHub__ClientSecret
 | `ConnectionStrings:PrRadar` | PostgreSQL connection string | none |
 | `Database:MigrateOnStartup` | Apply pending database migrations before the app starts | `false` (`true` in the Docker image) |
 | `DemoGitHub:Enabled` | Serve made-up GitHub data instead of calling GitHub (Development only; see *Try it with demo data*) | `false` |
+| `GuestDemo:Enabled` | Show **Try the demo** on the sign-in page: guest sessions on made-up data, next to real users (see *Guest demo*) | `false` (`true` in `render.yaml`) |
+| `GuestDemo:SessionHours` | How long a guest session lasts before the guest is deleted (1 to 168) | `24` |
+| `GuestDemo:SessionsPerHourPerAddress` | Guest sessions one IP address may start per hour (1 to 1000) | `10` |
 | `DemoGitHub:DatabaseName` | The database demo mode uses instead of the one in the connection string | `prradar_demo` |
 | `ASPNETCORE_FORWARDEDHEADERS_ENABLED` | Trust `X-Forwarded-Proto` and `X-Forwarded-For` from a TLS-terminating proxy. Turn it on behind Render or similar, never on a container exposed directly | `false` (`true` in `render.yaml`) |
 | `PORT` | The port Render forwards traffic to. It must match the port the image listens on | `8080` in `render.yaml` |
@@ -333,8 +349,10 @@ Scoring settings (signal weights, risk thresholds, days before a PR counts as st
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/api/auth/login?returnUrl=/` | Starts GitHub sign-in (open it in the browser, not with fetch) |
-| `GET` | `/api/auth/me` | The signed-in user, or `401` |
-| `POST` | `/api/auth/logout` | Signs out |
+| `GET` | `/api/auth/me` | The signed-in user (with `isGuest`), or `401` |
+| `POST` | `/api/auth/logout` | Signs out; a guest is deleted |
+| `GET` | `/api/auth/demo` | Whether the guest demo is on, and how many hours a session lasts |
+| `POST` | `/api/auth/demo` | Signs in as a new guest on made-up data (`404` while the guest demo is off; `429` with `Retry-After` past the per-address limit; does nothing if already signed in) |
 | `GET` | `/api/repos` | Repositories the signed-in user belongs to (`isMember`) or reviews in (`isReviewer`) (from GitHub, cached for 2 minutes) |
 | `GET` | `/api/repos/tracked` | Repositories you track, with open PR count and last sync time or error |
 | `POST` | `/api/repos/{owner}/{name}/sync` | Track the repository and refresh its PRs now (`404` if you can't see it; `429` with `Retry-After` while GitHub rate limits your token or you exceed the manual sync limit) |

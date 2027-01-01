@@ -23,6 +23,10 @@ services:
       # GitHub callback URL is https and the sign-in cookie is Secure. Only behind a proxy: never in the Dockerfile.
       - key: ASPNETCORE_FORWARDEDHEADERS_ENABLED
         value: "true"
+      # "Try the demo" on the sign-in page: visitors explore made-up data without granting GitHub access. Guests get
+      # their own short-lived users, and their GitHub calls are answered from the demo data, never sent to GitHub.
+      - key: GuestDemo__Enabled
+        value: "true"
       # Npgsql key=value format, Neon's direct (non-pooled) host:
       # Host=ep-....eu-central-1.aws.neon.tech;Database=neondb;Username=...;Password=...;SSL Mode=Require
       - key: ConnectionStrings__PrRadar

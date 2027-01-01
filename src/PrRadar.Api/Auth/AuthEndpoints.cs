@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http.HttpResults;
+using PrRadar.Api.GuestDemo;
 using PrRadar.Api.Users;
 
 namespace PrRadar.Api.Auth;
@@ -20,8 +21,18 @@ public static class AuthEndpoints
 
         group.MapGet("/me", GetCurrentUserAsync).RequireAuthorization();
 
-        group.MapPost("/logout", async (HttpContext httpContext) =>
+        group.MapPost("/logout", async (
+            HttpContext httpContext,
+            ClaimsPrincipal principal,
+            GuestDemoService guests,
+            CancellationToken cancellationToken) =>
         {
+            if (principal.IsGuest() && principal.GetUserId() is { } userId)
+            {
+                // A guest who signs out cannot come back to the same session, so delete them now.
+                await guests.EndAsync(userId, cancellationToken);
+            }
+
             await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return TypedResults.NoContent();
         });
@@ -46,6 +57,6 @@ public static class AuthEndpoints
             return TypedResults.Unauthorized();
         }
 
-        return TypedResults.Ok(new CurrentUserResponse(user.Login, user.Name, user.AvatarUrl));
+        return TypedResults.Ok(new CurrentUserResponse(user.Login, user.Name, user.AvatarUrl, user.IsGuest));
     }
 }

@@ -1,7 +1,8 @@
 namespace PrRadar.Data.Entities;
 
 /// <summary>
-/// A person who signed in with GitHub. The access token is stored encrypted and is never sent to the browser.
+/// A person who signed in with GitHub, or a guest trying the demo (<see cref="IsGuest"/>). The access token is stored
+/// encrypted and is never sent to the browser.
 /// </summary>
 public sealed class User
 {
@@ -21,6 +22,11 @@ public sealed class User
 
     /// <summary>The scopes GitHub granted, comma separated, for example "read:user,repo".</summary>
     public required string GrantedScopes { get; set; }
+
+    /// <summary>
+    /// A guest trying the demo without GitHub: made-up data only, and deleted when the guest session ends.
+    /// </summary>
+    public bool IsGuest { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
 

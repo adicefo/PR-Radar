@@ -3,6 +3,7 @@ import { Suspense } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { AppHeader } from '@/components/AppHeader'
 import { FullPageStatus } from '@/components/FullPageStatus'
+import { GuestBanner } from '@/components/GuestBanner'
 import { ServiceUnavailable } from '@/components/ServiceUnavailable'
 import { useCurrentUser } from '@/lib/queries'
 
@@ -32,6 +33,7 @@ export function AuthenticatedLayout() {
 
   return (
     <div className="min-h-svh bg-muted/40">
+      {currentUser.data.isGuest && <GuestBanner />}
       <AppHeader user={currentUser.data} />
       <main className="mx-auto max-w-6xl p-4 sm:p-6">
         <Suspense
