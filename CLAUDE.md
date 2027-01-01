@@ -46,7 +46,7 @@ npm run typecheck
 docker compose --profile app up -d --build
 ```
 
-Run `dotnet test` and `npm run lint && npm run typecheck` before declaring a task done.
+Run `dotnet test` and `npm run lint && npm run typecheck` before declaring a task done. The `/verify` skill runs all of it, the way CI does.
 
 ## Architecture rules
 
