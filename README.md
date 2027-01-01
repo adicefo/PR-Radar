@@ -384,7 +384,17 @@ The repository ships with Claude Code helpers in `.claude/`. Subagents are start
 
 | Name | How to run | Purpose |
 |---|---|---|
-| `/add-signal <name>` | You type it (Claude won't start it on its own) | Scaffolds a scoring signal in `PrRadar.Core` with tests and registration, following the existing signals |
+| `/add-signal <name>` | You type it (Claude won't start it on its own) | Adds a scoring signal end to end: the signal and its tests in `PrRadar.Core`, scorer registration, the weight in settings (API, database migration, web) and the README, then runs `scoring-reviewer` |
+| `/verify [backend\|frontend]` | You type it, or Claude runs it before calling a task done | Runs everything CI runs: format check, build and tests for the backend; lint, typecheck, tests and build for the web app |
+
+**Hooks and permissions** (`.claude/settings.json`, shared by everyone who clones the repo; put personal overrides in the git-ignored `.claude/settings.local.json`). Hooks are scripts in `.claude/hooks/` that run on every edit, so rules `CLAUDE.md` can only ask for are enforced:
+
+| Hook | When | What it does |
+|---|---|---|
+| `guard.mjs` | Before Claude edits a file | Blocks edits to `.env` files (`.env.example` is fine) and to migrations already committed, including the model snapshot. Model changes go in a new migration |
+| `after-edit.mjs` | After Claude edits a file | Runs `dotnet format` on a changed C# file (migrations excluded) and `oxlint` on a changed web file, and shows Claude any problem to fix |
+
+The same file allows the read-only and check commands Claude needs most (`dotnet build`, `test` and `format`; `npm run lint`, `typecheck` and `build`; `git status`, `diff` and `log`) without a prompt, and denies reading `.env`. Hooks only see Claude's file edits, not shell commands such as `sed`, so they are a guard rail, not a lock.
 
 Project rules for Claude live in [`CLAUDE.md`](CLAUDE.md).
 
