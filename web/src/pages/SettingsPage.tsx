@@ -1,23 +1,20 @@
-import { ArrowLeft, CircleAlert, CircleCheck, Minus, Plus, RotateCcw, TriangleAlert } from 'lucide-react'
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { ArrowLeft, CircleAlert, CircleCheck, RotateCcw, TriangleAlert } from 'lucide-react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Notification } from '@/components/Notification'
-import { RiskLevelIcon } from '@/components/RiskBadge'
+import { NumberRow } from '@/components/settings/NumberRow'
+import { PatternList } from '@/components/settings/PatternList'
+import { RiskBands } from '@/components/settings/RiskBands'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Textarea } from '@/components/ui/textarea'
-import { isApiError, SCORING_SIGNALS, type RiskLevel, type ScoringSettings, type ScoringSignal } from '@/lib/api'
+import { isApiError, SCORING_SIGNALS, type ScoringSettings, type ScoringSignal } from '@/lib/api'
 import { useDefaultSettings, useSaveSettings, useSettings } from '@/lib/queries'
 import {
   fromForm,
   isDirty,
-  MAX_PATTERNS_PER_LIST,
   MAX_WEIGHT_TOTAL,
-  parsePatterns,
   toForm,
   weightTotal,
   type NumberField,
@@ -361,165 +358,6 @@ function weightMax(value: string, pointsLeft: number | null): number {
 
 function Code({ children }: { children: ReactNode }) {
   return <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground">{children}</code>
-}
-
-function NumberRow({
-  label,
-  description,
-  unit,
-  max,
-  value,
-  error,
-  onChange,
-  stepper,
-}: {
-  label: string
-  description?: string
-  unit: string
-  max?: number
-  value: string
-  error: string | undefined
-  onChange: (value: string) => void
-  /** Adds − and + buttons that change the value by one. */
-  stepper?: { canIncrease: boolean; canDecrease: boolean; increaseTitle?: string }
-}) {
-  const id = useId()
-  const descriptionId = `${id}-description`
-  const errorId = `${id}-error`
-
-  return (
-    <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={id}>{label}</Label>
-        {description && (
-          <p id={descriptionId} className="text-xs text-muted-foreground">
-            {description}
-          </p>
-        )}
-      </div>
-      <div className="flex shrink-0 flex-col gap-1 sm:items-end">
-        <div className="flex items-center gap-2">
-          {stepper && (
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              disabled={!stepper.canDecrease}
-              onClick={() => onChange(String(Number(value) - 1))}
-            >
-              <Minus aria-hidden />
-              <span className="sr-only">Decrease {label}</span>
-            </Button>
-          )}
-          <Input
-            id={id}
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={max}
-            step={1}
-            className="w-24 text-right tabular-nums"
-            value={value}
-            aria-invalid={error !== undefined}
-            aria-describedby={[description && descriptionId, error && errorId].filter(Boolean).join(' ') || undefined}
-            onChange={(event) => onChange(event.target.value)}
-          />
-          {stepper && (
-            // A disabled button gets no hover, so the wrapper carries the reason.
-            <span title={stepper.canIncrease ? undefined : stepper.increaseTitle}>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon-sm"
-                disabled={!stepper.canIncrease}
-                onClick={() => onChange(String(Number(value) + 1))}
-              >
-                <Plus aria-hidden />
-                <span className="sr-only">Increase {label}</span>
-              </Button>
-            </span>
-          )}
-          <span className="w-12 text-xs text-muted-foreground">{unit}</span>
-        </div>
-        {error && (
-          <p id={errorId} className="text-xs text-destructive">
-            {error}
-          </p>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function PatternList({
-  label,
-  description,
-  value,
-  error,
-  onChange,
-}: {
-  label: string
-  description: string
-  value: string
-  error: string | undefined
-  onChange: (value: string) => void
-}) {
-  const id = useId()
-  const descriptionId = `${id}-description`
-  const errorId = `${id}-error`
-  const count = parsePatterns(value).length
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <Label htmlFor={id}>{label}</Label>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {count} / {MAX_PATTERNS_PER_LIST}
-        </span>
-      </div>
-      <p id={descriptionId} className="text-xs text-muted-foreground">
-        {description}
-      </p>
-      <Textarea
-        id={id}
-        rows={6}
-        spellCheck={false}
-        className="font-mono text-xs"
-        value={value}
-        aria-invalid={error !== undefined}
-        aria-describedby={error ? `${descriptionId} ${errorId}` : descriptionId}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      {error && (
-        <p id={errorId} className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
-    </div>
-  )
-}
-
-/** What the thresholds mean, for example "Low 0–29 · Medium 30–59 · High 60–100". */
-function RiskBands({ medium, high }: { medium: number; high: number }) {
-  const bands: { level: RiskLevel; from: number; to: number }[] = [
-    { level: 'Low', from: 0, to: medium - 1 },
-    { level: 'Medium', from: medium, to: high - 1 },
-    { level: 'High', from: high, to: 100 },
-  ]
-
-  return (
-    <ul className="flex flex-wrap gap-x-4 gap-y-1 border-t pt-3 text-sm" aria-label="Score ranges">
-      {bands.map(({ level, from, to }) => (
-        <li key={level} className="flex items-center gap-1.5">
-          <RiskLevelIcon level={level} className="size-4" />
-          <span className="font-medium">{level}</span>
-          <span className="text-muted-foreground tabular-nums">
-            {from > to ? 'never' : from === to ? from : `${from}–${to}`}
-          </span>
-        </li>
-      ))}
-    </ul>
-  )
 }
 
 function SettingsSkeleton() {

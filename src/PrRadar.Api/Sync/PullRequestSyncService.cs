@@ -24,7 +24,7 @@ namespace PrRadar.Api.Sync;
 /// <item>Unresolved review threads are counted on every sync, in batches: resolving one may not change
 /// updated_at.</item>
 /// <item>When everyone tracking the repository is only a reviewer there, just the pull requests they review are
-/// stored (see <see cref="FindPullRequestsToSyncAsync"/>).</item>
+/// stored (see <see cref="ReviewerOnlySelection.FindPullRequestsToSyncAsync"/>).</item>
 /// </list>
 /// </para>
 /// <para>
@@ -43,6 +43,12 @@ public sealed class PullRequestSyncService(
     IOptions<SyncOptions> options,
     ILogger<PullRequestSyncService> logger)
 {
+    // Parts of the sync that live in their own classes. They share this service's scoped DbContext, so they are
+    // created here and not registered with the container.
+    private readonly RepositoryTracking tracking = new(db, timeProvider);
+    private readonly ReviewerOnlySelection reviewerOnly = new(db, gitHub, logger);
+    private readonly ClosedPullRequestSync closedSync = new(db, gitHub, timeProvider, logger);
+
     /// <summary>A pull request updated more recently than this is "active": unsettled checks are fetched every sync.</summary>
     public static readonly TimeSpan ActiveWindow = TimeSpan.FromDays(1);
 
@@ -96,8 +102,8 @@ public sealed class PullRequestSyncService(
         // A repository the user already tracks can drop out of the list, for example when they only review there and
         // newer reviews pushed it out. The link proves they had access, and GitHub answers 404 if they lost it.
         var tracked = repo is not null
-            ? await TrackAsync(userId, repo, cancellationToken)
-            : await FindTrackedAsync(userId, owner, name, cancellationToken);
+            ? await tracking.TrackAsync(userId, repo, cancellationToken)
+            : await tracking.FindTrackedAsync(userId, owner, name, cancellationToken);
         if (tracked is null)
         {
             return null;
@@ -174,70 +180,6 @@ public sealed class PullRequestSyncService(
         return null;
     }
 
-    private async Task<TrackedRepository?> FindTrackedAsync(
-        int userId,
-        string owner,
-        string name,
-        CancellationToken cancellationToken)
-    {
-        var ownerLower = owner.ToLowerInvariant();
-        var nameLower = name.ToLowerInvariant();
-        return await db.TrackedRepositories
-            .Where(r => r.Users.Any(u => u.UserId == userId)
-                && r.Owner.ToLower() == ownerLower
-                && r.Name.ToLower() == nameLower)
-            .OrderByDescending(r => r.LastSyncedAt != null)
-            .ThenByDescending(r => r.LastSyncedAt)
-            .FirstOrDefaultAsync(cancellationToken);
-    }
-
-    private async Task<TrackedRepository> TrackAsync(int userId, RepoResponse repo, CancellationToken cancellationToken)
-    {
-        var now = timeProvider.GetUtcNow();
-        var tracked = await db.TrackedRepositories
-            .Include(r => r.Users)
-            .SingleOrDefaultAsync(r => r.GitHubId == repo.Id, cancellationToken);
-
-        if (tracked is null)
-        {
-            tracked = new TrackedRepository
-            {
-                GitHubId = repo.Id,
-                Owner = repo.Owner,
-                Name = repo.Name,
-                DefaultBranch = repo.DefaultBranch,
-                HtmlUrl = repo.HtmlUrl,
-                CreatedAt = now,
-            };
-            db.TrackedRepositories.Add(tracked);
-        }
-
-        // Keep the name current: repositories can be renamed or transferred.
-        tracked.Owner = repo.Owner;
-        tracked.Name = repo.Name;
-        tracked.IsPrivate = repo.IsPrivate;
-        tracked.DefaultBranch = repo.DefaultBranch;
-        tracked.HtmlUrl = repo.HtmlUrl;
-
-        var onlyReviewersBefore = tracked.Users.Count > 0 && tracked.Users.All(u => u.ReviewerOnly);
-        var link = tracked.Users.SingleOrDefault(u => u.UserId == userId);
-        if (link is null)
-        {
-            link = new TrackedRepositoryUser { UserId = userId, CreatedAt = now };
-            tracked.Users.Add(link);
-        }
-
-        link.ReviewerOnly = !repo.IsMember;
-        if (onlyReviewersBefore && repo.IsMember)
-        {
-            // Until now only some pull requests were stored. Start over, so this sync also reads the closed history.
-            tracked.LastSyncedAt = null;
-        }
-
-        await db.SaveChangesAsync(cancellationToken);
-        return tracked;
-    }
-
     private async Task<RepoSyncResult> SyncAsync(
         TrackedRepository tracked,
         int userId,
@@ -309,10 +251,10 @@ public sealed class PullRequestSyncService(
                 && openNumbers.Contains(p.Number))
             .ToDictionaryAsync(p => p.Number, cancellationToken);
 
-        var reviewerLogins = await FindReviewerLoginsAsync(tracked.Id, cancellationToken);
+        var reviewerLogins = await reviewerOnly.FindReviewerLoginsAsync(tracked.Id, cancellationToken);
         var reviewersOnly = reviewerLogins.Count > 0;
         var open = reviewersOnly
-            ? await FindPullRequestsToSyncAsync(
+            ? await reviewerOnly.FindPullRequestsToSyncAsync(
                 tracked, accessToken, allOpen, [.. stored.Keys, .. reopened.Keys], reviewerLogins, cancellationToken)
             : allOpen;
 
@@ -363,20 +305,20 @@ public sealed class PullRequestSyncService(
 
             if (entity is null)
             {
-                entity = CreatePullRequest(tracked.Id, pr);
+                entity = PullRequestEntityMapper.CreatePullRequest(tracked.Id, pr);
                 db.PullRequests.Add(entity);
             }
 
-            ApplySummary(entity, pr);
+            PullRequestEntityMapper.ApplySummary(entity, pr);
 
             if (files is not null)
             {
-                ReplaceFiles(entity, files);
+                PullRequestEntityMapper.ReplaceFiles(entity, files);
             }
 
             if (reviews is not null)
             {
-                ReplaceReviews(entity, reviews);
+                PullRequestEntityMapper.ReplaceReviews(entity, reviews);
             }
 
             if (files is not null || reviews is not null)
@@ -387,7 +329,7 @@ public sealed class PullRequestSyncService(
 
             if (checks is not null)
             {
-                ReplaceChecks(entity, checks);
+                PullRequestEntityMapper.ReplaceChecks(entity, checks);
                 entity.ChecksSyncedAt = now;
                 checksRefreshed++;
             }
@@ -401,7 +343,7 @@ public sealed class PullRequestSyncService(
 
         // Whatever is left in `stored` was open at the last sync and is closed or merged now.
         var noLongerOpen = stored.Count;
-        var (closedStored, pruned) = await SyncClosedPullRequestsAsync(
+        var (closedStored, pruned) = await closedSync.SyncAsync(
             tracked, accessToken, stored, openNumbers, historyStart, onlyStored: reviewersOnly, cancellationToken);
 
         tracked.LastSyncedAt = now;
@@ -426,53 +368,6 @@ public sealed class PullRequestSyncService(
             pruned);
 
         return new RepoSyncResult(open.Count, detailsRefreshed, checksRefreshed, noLongerOpen, now);
-    }
-
-    /// <summary>
-    /// The logins of the repository's users when all of them are only reviewers there; empty when at least one
-    /// belongs to it, and so needs every pull request.
-    /// </summary>
-    private async Task<IReadOnlyList<string>> FindReviewerLoginsAsync(int trackedRepositoryId, CancellationToken cancellationToken)
-    {
-        var users = await db.TrackedRepositoryUsers
-            .Where(t => t.TrackedRepositoryId == trackedRepositoryId)
-            .Select(t => new { t.User.Login, t.ReviewerOnly })
-            .ToListAsync(cancellationToken);
-        return users.All(u => u.ReviewerOnly) ? users.Select(u => u.Login).ToList() : [];
-    }
-
-    /// <summary>
-    /// For a repository tracked only by reviewers: the open pull requests they were asked to review or have
-    /// reviewed, plus ones already stored. A large public repository can have thousands of others, and fetching
-    /// their details would use up the rate limit for nothing.
-    /// </summary>
-    private async Task<IReadOnlyList<GitHubPullRequest>> FindPullRequestsToSyncAsync(
-        TrackedRepository tracked,
-        string accessToken,
-        IReadOnlyList<GitHubPullRequest> open,
-        IReadOnlyList<int> storedNumbers,
-        IReadOnlyList<string> reviewerLogins,
-        CancellationToken cancellationToken)
-    {
-        var wanted = storedNumbers.ToHashSet();
-        foreach (var login in reviewerLogins)
-        {
-            wanted.UnionWith(open
-                .Where(p => p.RequestedReviewers.Contains(login, StringComparer.OrdinalIgnoreCase))
-                .Select(p => p.Number));
-            try
-            {
-                wanted.UnionWith(await gitHub.GetOpenPullRequestsReviewedByAsync(
-                    accessToken, tracked.Owner, tracked.Name, login, cancellationToken));
-            }
-            catch (Exception ex) when (ex is GitHubUnavailableException or GitHubNotFoundException)
-            {
-                // The open list just loaded, so this is about the search alone. The next sync tries again.
-                logger.LogWarning(ex, "Could not search for reviewed pull requests in repository {RepositoryId}", tracked.Id);
-            }
-        }
-
-        return open.Where(p => wanted.Contains(p.Number)).ToList();
     }
 
     private async Task UpdateUnresolvedThreadsAsync(
@@ -510,89 +405,6 @@ public sealed class PullRequestSyncService(
         }
     }
 
-    /// <summary>
-    /// Marks pull requests that stopped being open as closed or merged, stores ones that opened and closed between
-    /// syncs, and deletes closed ones older than the history window. Changes are saved by the caller.
-    /// </summary>
-    /// <param name="noLongerOpen">Stored as open, but missing from GitHub's open list. Emptied by this method.</param>
-    /// <param name="onlyStored">Ignore closed pull requests that were never stored.</param>
-    /// <returns>How many closed pull requests were stored or updated, and how many old ones were deleted.</returns>
-    private async Task<(int ClosedStored, int Pruned)> SyncClosedPullRequestsAsync(
-        TrackedRepository tracked,
-        string accessToken,
-        Dictionary<int, PullRequest> noLongerOpen,
-        List<int> openNumbers,
-        DateTimeOffset historyStart,
-        bool onlyStored,
-        CancellationToken cancellationToken)
-    {
-        // Before anything closed is loaded, so the delete never removes a row this context is about to update.
-        var pruned = await db.PullRequests
-            .Where(p => p.TrackedRepositoryId == tracked.Id
-                && p.State != PullRequestState.Open
-                && p.ClosedAt < historyStart)
-            .ExecuteDeleteAsync(cancellationToken);
-
-        if (onlyStored && noLongerOpen.Count == 0)
-        {
-            return (0, pruned);
-        }
-
-        // The first sync reads the whole history window; later ones only what changed since the last sync.
-        var since = tracked.LastSyncedAt is { } lastSynced && lastSynced - ClosedListOverlap > historyStart
-            ? lastSynced - ClosedListOverlap
-            : historyStart;
-        var closed = (await gitHub.GetClosedPullRequestsAsync(
-                accessToken, tracked.GitHubId, since, MaxClosedPages, cancellationToken))
-            .Where(p => !openNumbers.Contains(p.Number) && (p.ClosedAt ?? since) >= historyStart)
-            .DistinctBy(p => p.Number)
-            .ToList();
-
-        var closedNumbers = closed.Select(p => p.Number).ToList();
-        var known = await db.PullRequests
-            .Where(p => p.TrackedRepositoryId == tracked.Id
-                && p.State != PullRequestState.Open
-                && closedNumbers.Contains(p.Number))
-            .ToDictionaryAsync(p => p.Number, cancellationToken);
-        if (onlyStored)
-        {
-            closed.RemoveAll(p => !noLongerOpen.ContainsKey(p.Number) && !known.ContainsKey(p.Number));
-        }
-
-        foreach (var pr in closed)
-        {
-            // Closed since the last sync (its files, reviews and checks are kept), already stored as closed,
-            // or never seen open: then only its summary is stored.
-            if (!noLongerOpen.Remove(pr.Number, out var entity) && !known.TryGetValue(pr.Number, out entity))
-            {
-                entity = CreatePullRequest(tracked.Id, pr);
-                db.PullRequests.Add(entity);
-            }
-
-            ApplySummary(entity, pr);
-            if (entity.State == PullRequestState.Open)
-            {
-                // GitHub listed it as closed without a closing time; record it as closed now rather than open.
-                entity.State = PullRequestState.Closed;
-                entity.ClosedAt = timeProvider.GetUtcNow();
-            }
-        }
-
-        if (noLongerOpen.Count > 0)
-        {
-            // Not open and not in the closed list: only possible after a very long gap between syncs, or if the
-            // pull request was deleted. Its fate is unknown, so it is not kept as history.
-            logger.LogInformation(
-                "{Count} pull requests in repository {RepositoryId} are neither open nor recently closed; deleting them",
-                noLongerOpen.Count,
-                tracked.Id);
-            db.PullRequests.RemoveRange(noLongerOpen.Values);
-            noLongerOpen.Clear();
-        }
-
-        return (closed.Count, pruned);
-    }
-
     private IQueryable<PullRequest> WithDetails() =>
         db.PullRequests
             .Include(p => p.Files)
@@ -624,84 +436,6 @@ public sealed class PullRequestSyncService(
         // Running checks finish and failed ones get re-run, but neither changes updated_at. Follow them closely
         // while the pull request is active, then back off so stuck or permanently red checks cost little.
         return active || now - checksSyncedAt >= IdleChecksRecheckInterval;
-    }
-
-    private static PullRequest CreatePullRequest(int trackedRepositoryId, GitHubPullRequest pr) => new()
-    {
-        TrackedRepositoryId = trackedRepositoryId,
-        GitHubId = pr.Id,
-        Number = pr.Number,
-        Title = pr.Title,
-        AuthorLogin = pr.AuthorLogin,
-        HtmlUrl = pr.HtmlUrl,
-        BaseBranch = pr.BaseBranch,
-        HeadBranch = pr.HeadBranch,
-        HeadSha = pr.HeadSha,
-    };
-
-    private static void ApplySummary(PullRequest entity, GitHubPullRequest pr)
-    {
-        entity.GitHubId = pr.Id;
-        entity.Title = pr.Title;
-        entity.AuthorLogin = pr.AuthorLogin;
-        entity.AuthorAvatarUrl = pr.AuthorAvatarUrl;
-        entity.IsDraft = pr.IsDraft;
-        entity.HtmlUrl = pr.HtmlUrl;
-        entity.BaseBranch = pr.BaseBranch;
-        entity.HeadBranch = pr.HeadBranch;
-        entity.HeadSha = pr.HeadSha;
-        entity.CreatedAt = pr.CreatedAt;
-        entity.UpdatedAt = pr.UpdatedAt;
-        entity.State = pr.MergedAt is not null ? PullRequestState.Merged
-            : pr.ClosedAt is not null ? PullRequestState.Closed
-            : PullRequestState.Open;
-        entity.ClosedAt = pr.ClosedAt;
-        entity.MergedAt = pr.MergedAt;
-        entity.RequestedReviewers = [.. pr.RequestedReviewers];
-        entity.RequestedTeams = [.. pr.RequestedTeams];
-        entity.Labels = [.. pr.Labels];
-    }
-
-    private static void ReplaceFiles(PullRequest entity, IReadOnlyList<GitHubPullRequestFile> files)
-    {
-        entity.Files.Clear();
-        entity.Files.AddRange(files.Select(f => new PullRequestFile
-        {
-            Path = f.Path,
-            PreviousPath = f.PreviousPath,
-            Status = f.Status,
-            Additions = f.Additions,
-            Deletions = f.Deletions,
-        }));
-
-        entity.Additions = files.Sum(f => f.Additions);
-        entity.Deletions = files.Sum(f => f.Deletions);
-        entity.ChangedFiles = files.Count;
-    }
-
-    private static void ReplaceReviews(PullRequest entity, IReadOnlyList<GitHubReview> reviews)
-    {
-        entity.Reviews.Clear();
-        entity.Reviews.AddRange(reviews.Select(r => new PullRequestReview
-        {
-            GitHubId = r.Id,
-            ReviewerLogin = r.ReviewerLogin,
-            State = r.State,
-            SubmittedAt = r.SubmittedAt,
-        }));
-    }
-
-    private static void ReplaceChecks(PullRequest entity, IReadOnlyList<GitHubCheck> checks)
-    {
-        entity.Checks.Clear();
-        entity.Checks.AddRange(checks.Select(c => new PullRequestCheck
-        {
-            Name = c.Name,
-            Outcome = c.Outcome,
-            DetailsUrl = c.DetailsUrl,
-            CompletedAt = c.CompletedAt,
-            FailureReason = c.FailureReason,
-        }));
     }
 
     /// <summary>Records why a sync failed, without touching anything else the context may be tracking.</summary>
